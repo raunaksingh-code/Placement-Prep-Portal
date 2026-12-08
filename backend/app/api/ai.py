@@ -270,60 +270,383 @@ def mock_interview(body: MockInterviewRequest, current_user: User = Depends(get_
     return MockInterviewResponse(reply=reply)
 
 
-# --- Virtual group discussion: AI plays two other participants ---
+# --- Virtual group discussion: AI plays three other participants ---
+#
+# The aim is to feel like a real campus GD panel: ordinary B-school students
+# making sensible, everyday-grounded points - not debaters inventing extreme
+# claims. Each AI has a stable personality so the group feels like distinct
+# people, and the flow follows the clock (opening -> body -> conclusion).
+
+GD_PARTICIPANTS = {
+    "Aisha": (
+        "a structured, balanced thinker. She likes to frame the topic, define terms and "
+        "split it into 2-3 angles (e.g. economic, social, individual). Calm and polite."
+    ),
+    "Rohan": (
+        "practical and slightly sceptical. He brings ground-level, real-life examples "
+        "(a small business, a family member, a news story everyone knows) and politely "
+        "points out practical challenges. Never rude, never extreme."
+    ),
+    "Kabir": (
+        "a consensus builder. He connects other people's points, gives credit by name "
+        "(\"building on what Aisha said...\"), brings quieter people in, and suggests "
+        "middle-ground solutions. Speaks a little less than the others."
+    ),
+}
+GD_NAMES = list(GD_PARTICIPANTS)
+
+GD_REALISM_RULES = """
+How a real campus GD sounds - follow ALL of these:
+- Speak like an articulate Indian MBA student in a placement GD: plain spoken English,
+  short sentences, one clear idea per turn. No essay language, no buzzword salads,
+  no bullet points, no markdown, no stage directions.
+- Every point must be reasonable, mainstream and defensible. Do NOT make extreme,
+  absolute, sensational or irrational claims ("AI will end all jobs by next year").
+- Do NOT invent precise statistics, studies or quotes. Use only widely known facts or
+  say things like "we have all seen..." / "for example, in many Indian cities...".
+- React to what was actually said just before - agree, add, or politely disagree with
+  a reason. Use phrases real participants use: "I'd like to add...", "I partly agree
+  with you, but...", "Let's also look at...", "Coming back to the topic...".
+- If the Candidate made a point, respond to it directly and fairly. Acknowledge good
+  points; if it was weak or off-topic, gently steer back - never mock or lecture.
+- Address the Candidate directly as "you" (e.g. "As you rightly said..."). Never call them
+  "the candidate" or "the Candidate".
+- Never speak for the Candidate, never evaluate them during the discussion, never
+  mention that you are an AI or that this is practice.
+- Keep each speaker to 1-3 sentences (about 25-55 words). Leave space for the Candidate.
+"""
+
+
+def _gd_transcript(messages: list[ChatMessage]) -> str:
+    # AI turns already carry "Name:" prefixes, so keep them verbatim.
+    out = []
+    for m in messages:
+        if m.role == "user":
+            out.append(f"Candidate: {m.content}")
+        else:
+            out.append(m.content)
+    return "\n".join(out)
+
+
+def _gd_stage(elapsed: int, total: int) -> str:
+    if total <= 0:
+        return "body"
+    frac = elapsed / total
+    if frac < 0.15:
+        return "opening"
+    if frac >= 0.8:
+        return "conclusion"
+    return "body"
+
 
 class MockGDRequest(BaseModel):
     messages: list[ChatMessage]
     topic: str
+    duration_minutes: int | None = 10
+    elapsed_seconds: int | None = 0
+    candidate_passed: bool | None = False
+
 
 class MockGDResponse(BaseModel):
     reply: str
 
-@router.post("/mock-gd", response_model=MockGDResponse)
-def mock_gd(body: MockGDRequest, current_user: User = Depends(get_current_user)):
-    candidate_turns = sum(1 for m in body.messages if m.role == "user")
 
-    if not body.messages:
-        prompt = f"""
-        You are simulating a rigorous MBA-level Group Discussion for Business School placement practice on the topic:
-        "{body.topic}". Two AI participants, Aisha and Rohan, are taking part along with the
-        Candidate (a human). Have Aisha open the discussion with a short (2-3 sentence) opening
-        point on the topic. Prefix her line with "Aisha:" on its own, nothing else before it.
-        """
+def build_gd_turn_prompt(
+    topic: str,
+    duration_minutes: int | None,
+    elapsed_seconds: int | None,
+    transcript: str | None,
+    candidate_passed: bool = False,
+    human_names: list[str] | None = None,
+) -> str:
+    """Prompt for the AI panel's next turn. With human_names=None this is the
+    solo practice GD (one human, labelled "Candidate"); with names it is a
+    shared room where several real people take part under their own names."""
+    personas = "\n".join(f"- {name}: {desc}" for name, desc in GD_PARTICIPANTS.items())
+    total = max(1, (duration_minutes or 10)) * 60
+    elapsed = max(0, elapsed_seconds or 0)
+    remaining_min = max(0, round((total - elapsed) / 60))
+    stage = _gd_stage(elapsed, total)
+
+    if human_names:
+        who = (
+            f"three AI students and {len(human_names)} real human participant(s): "
+            f"{', '.join(human_names)}. In the rules below, \"the Candidate\" means any "
+            "of these humans. Address a human by first name, or as \"you\" when replying "
+            "directly to the person who just spoke. Try to involve humans who have spoken "
+            "less."
+        )
+        never = "Never write a line for any of the human participants."
+        humans_label = "the human participants"
     else:
-        wrap_up = candidate_turns >= 8
-        if wrap_up:
-            instruction = (
-                'The discussion is wrapping up. Do NOT continue the discussion - instead reply '
-                'with a header "GD Summary" followed by brief feedback on the Candidate\'s '
-                'contribution: Strengths (2-3 bullets), Areas to improve (2-3 bullets), and a '
-                'Rating: X/10.'
+        who = 'three AI students and one real human (the "Candidate").'
+        never = 'Never write a "Candidate:" line.'
+        humans_label = "the Candidate"
+
+    header = f"""
+    You are simulating a real campus placement Group Discussion (GD) for MBA students.
+    Topic: "{topic}"
+    Total time: {total // 60} minutes. About {remaining_min} minute(s) remain.
+    Participants: {who}
+    {personas}
+    {GD_REALISM_RULES}
+    Output format: one line per speaker, each starting with the name and a colon, e.g.
+    "Rohan: ...". Use only the names {", ".join(GD_NAMES)}. {never}
+    """
+
+    if not transcript:
+        instruction = (
+            "The GD has just started. Aisha opens: one sentence acknowledging the topic, "
+            "then her framing of it and her initial stand (2-3 sentences total). Then ONE "
+            "other participant adds a brief, different initial view (1-2 sentences). Stop "
+            f"there so {humans_label} can enter the discussion."
+        )
+        transcript = "(nothing yet)"
+    else:
+        if stage == "opening":
+            flow = (
+                "We are in the opening phase: participants are still laying out their "
+                "initial stands and the main dimensions of the topic."
+            )
+        elif stage == "conclusion":
+            flow = (
+                "We are near the end. Participants should start converging - summarising "
+                "the key arguments from both sides and moving towards a balanced "
+                "conclusion. Do not open new arguments. If nobody has summarised yet, "
+                f"one participant may invite one of {humans_label} to summarise the discussion."
             )
         else:
-            instruction = (
-                "Continue the discussion naturally after the Candidate's latest point: have ONE "
-                "or BOTH of Aisha/Rohan respond - agreeing, politely countering, or adding a new "
-                'angle. Prefix every line with the speaker\'s name, e.g. "Aisha:" or "Rohan:" on '
-                "its own line before their point. Keep each speaker's turn to 2-3 sentences total."
+            flow = (
+                "We are in the main body: deepen the discussion with examples, "
+                "counter-points and solutions. Bring in a new relevant angle if the "
+                "discussion is going in circles."
             )
-        prompt = f"""
-        You are simulating a rigorous MBA-level Group Discussion for Business School placement practice on the topic:
-        "{body.topic}". Two AI participants, Aisha and Rohan, take part along with the Candidate
-        (a human, marked "Candidate" below).
 
-        Transcript so far:
-        {_transcript(body.messages, ai_label="Group")}
+        if candidate_passed:
+            turn = (
+                f"{humans_label[0].upper() + humans_label[1:]} are listening right now. Continue the "
+                "discussion between TWO of the AI participants, picking up from the last "
+                f"point. Optionally the last speaker can briefly invite a view from {humans_label}."
+            )
+        else:
+            turn = (
+                "A human participant just spoke (the last line of the transcript). Have ONE "
+                "AI participant (occasionally TWO) respond - usually the one whose point it "
+                "relates to most. Rotate speakers so nobody dominates; avoid whoever spoke "
+                "most recently unless directly addressed."
+            )
+        instruction = f"{flow}\n{turn}"
 
-        {instruction}
-        """
+    return f"""
+    {header}
 
-    reply = _call_gemini(
-        prompt,
-        "Aisha: I think this topic has a lot of angles worth exploring - what's your take? "
-        "(Note: AI service is currently unavailable or misconfigured - ask an admin to set "
-        "GEMINI_API_KEY.)",
+    Transcript so far:
+    {transcript}
+
+    {instruction}
+    """
+
+
+GD_AI_FALLBACK = (
+    "Aisha: I think this topic has a few angles worth exploring - the economic side, "
+    "the social side, and what it means for us as individuals. What's your take?\n"
+    "Kabir: Agreed, let's hear everyone's initial view first. "
+    "(Note: AI service is currently unavailable or misconfigured - ask an admin to set "
+    "GEMINI_API_KEY.)"
+)
+
+
+@router.post("/mock-gd", response_model=MockGDResponse)
+def mock_gd(body: MockGDRequest, current_user: User = Depends(get_current_user)):
+    prompt = build_gd_turn_prompt(
+        body.topic,
+        body.duration_minutes,
+        body.elapsed_seconds,
+        _gd_transcript(body.messages) if body.messages else None,
+        bool(body.candidate_passed),
     )
-    return MockGDResponse(reply=reply)
+    return MockGDResponse(reply=_call_gemini(prompt, GD_AI_FALLBACK))
+
+
+# --- GD feedback: always returns a structured assessment ---
+
+GD_PARAMETERS = [
+    "Content & Knowledge",
+    "Communication & Clarity",
+    "Initiative & Leadership",
+    "Listening & Engagement",
+    "Structure & Logic",
+]
+
+
+class GDScore(BaseModel):
+    name: str
+    score: int  # 0-10
+    comment: str
+
+
+class MockGDFeedbackRequest(BaseModel):
+    messages: list[ChatMessage]
+    topic: str
+    duration_minutes: int | None = 10
+    elapsed_seconds: int | None = 0
+    # Set in a shared room: the Candidate's real name, so the assessor knows
+    # other named speakers in the transcript are fellow (human) participants.
+    candidate_name: str | None = None
+
+
+class MockGDFeedbackResponse(BaseModel):
+    overall_rating: float
+    verdict: str
+    summary: str
+    scores: list[GDScore]
+    strengths: list[str]
+    improvements: list[str]
+    best_point: str | None = None
+    model_conclusion: str
+    contributions: int
+    words_spoken: int
+    share_of_discussion: int  # % of total words the Candidate spoke
+
+
+def _gd_stats(messages: list[ChatMessage]) -> tuple[int, int, int]:
+    user_msgs = [m for m in messages if m.role == "user"]
+    user_words = sum(len(m.content.split()) for m in user_msgs)
+    total_words = sum(len(m.content.split()) for m in messages) or 1
+    return len(user_msgs), user_words, round(100 * user_words / total_words)
+
+
+def _gd_fallback_feedback(body: MockGDFeedbackRequest) -> MockGDFeedbackResponse:
+    """Heuristic feedback so the Candidate ALWAYS gets a report, even when the
+    model call fails or returns something unparseable."""
+    contributions, words, share = _gd_stats(body.messages)
+    if contributions == 0:
+        base = 2
+        summary = "You didn't make any contribution during this discussion."
+    else:
+        base = 4 + min(3, contributions // 2) + (1 if 15 <= share <= 40 else 0)
+        summary = (
+            f"You made {contributions} contribution(s) totalling about {words} words "
+            f"({share}% of the discussion)."
+        )
+    base = max(1, min(8, base))
+    scores = [GDScore(name=n, score=base, comment="Estimated from participation only.") for n in GD_PARAMETERS]
+    improvements = []
+    if contributions < 3:
+        improvements.append("Enter the discussion earlier and more often - aim for 4-6 meaningful entries in a 10-minute GD.")
+    if share > 45:
+        improvements.append("You spoke for a large share of the time - leave room for others and listen actively.")
+    improvements.append("Support each point with a concrete, relatable example.")
+    improvements.append("Offer to summarise the discussion at the end - it is a strong leadership signal.")
+    return MockGDFeedbackResponse(
+        overall_rating=float(base),
+        verdict="Needs practice" if base < 5 else "Average" if base < 7 else "Good",
+        summary=summary + " (Detailed AI feedback is unavailable right now, so this is a participation-based estimate.)",
+        scores=scores,
+        strengths=["You took part in the discussion."] if contributions else [],
+        improvements=improvements,
+        best_point=max((m.content for m in body.messages if m.role == "user"), key=len, default=None),
+        model_conclusion="A balanced conclusion acknowledges both sides, highlights the strongest arguments raised, and proposes a practical middle path.",
+        contributions=contributions,
+        words_spoken=words,
+        share_of_discussion=share,
+    )
+
+
+def _call_gemini_json(prompt: str) -> dict | None:
+    if not settings.GEMINI_API_KEY:
+        return None
+    try:
+        import json
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+        text = (response.text or "").strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            text = text[text.find("{"):]
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+@router.post("/mock-gd/feedback", response_model=MockGDFeedbackResponse)
+def mock_gd_feedback(body: MockGDFeedbackRequest, current_user: User = Depends(get_current_user)):
+    contributions, words, share = _gd_stats(body.messages)
+    if contributions == 0:
+        return _gd_fallback_feedback(body)
+
+    minutes = round((body.elapsed_seconds or 0) / 60, 1)
+    if body.candidate_name:
+        others_line = (
+            f"The Candidate's name is {body.candidate_name}; other speakers addressing "
+            f'"{body.candidate_name}" are talking to the Candidate. Every other named speaker '
+            "(the AI students Aisha, Rohan, Kabir and any other human) is a fellow "
+            "participant - do not assess them."
+        )
+    else:
+        others_line = "The other speakers (Aisha, Rohan, Kabir) are fellow participants - do not assess them."
+    prompt = f"""
+    You are an experienced placement-panel assessor who has evaluated hundreds of MBA
+    Group Discussions. Assess ONLY the participant labelled "Candidate" in this GD.
+    {others_line}
+
+    Topic: "{body.topic}"
+    Planned duration: {body.duration_minutes} minutes; actually ran about {minutes} minutes.
+    Candidate stats: {contributions} contributions, ~{words} words, {share}% of all words spoken.
+
+    Transcript:
+    {_gd_transcript(body.messages)}
+
+    Assess like a real panel: reward relevant content, examples, initiating, building on
+    others, bringing the group back on track and summarising; penalise going off-topic,
+    repetition, aggression, very low participation or dominating. Be honest but
+    encouraging, and quote or paraphrase the Candidate's actual words as evidence.
+    Write all feedback text in the second person, addressed to the Candidate ("You
+    proposed...", "Try to..."), never "the candidate".
+    Use the full 0-10 range realistically (5 = average campus performance).
+
+    Return ONLY JSON with exactly these keys:
+    {{
+      "overall_rating": number 0-10 (one decimal),
+      "verdict": one of "Strong - likely shortlisted", "Good", "Average", "Needs practice",
+      "summary": 2-3 sentence overall assessment,
+      "scores": [{", ".join(f'{{"name": "{n}", "score": 0-10 integer, "comment": one sentence}}' for n in GD_PARAMETERS)}],
+      "strengths": 2-4 specific strings,
+      "improvements": 2-4 specific, actionable strings,
+      "best_point": the Candidate's strongest point, paraphrased (string),
+      "model_conclusion": a 3-4 sentence model summary/conclusion the Candidate could have given
+    }}
+    """
+    data = _call_gemini_json(prompt)
+    if not data:
+        return _gd_fallback_feedback(body)
+    try:
+        scores = [
+            GDScore(name=str(s.get("name", "")), score=max(0, min(10, int(s.get("score", 0)))), comment=str(s.get("comment", "")))
+            for s in data.get("scores", [])
+        ] or _gd_fallback_feedback(body).scores
+        return MockGDFeedbackResponse(
+            overall_rating=max(0.0, min(10.0, float(data.get("overall_rating", 5)))),
+            verdict=str(data.get("verdict", "Average")),
+            summary=str(data.get("summary", "")),
+            scores=scores,
+            strengths=[str(x) for x in data.get("strengths", [])],
+            improvements=[str(x) for x in data.get("improvements", [])],
+            best_point=data.get("best_point") or None,
+            model_conclusion=str(data.get("model_conclusion", "")),
+            contributions=contributions,
+            words_spoken=words,
+            share_of_discussion=share,
+        )
+    except Exception:
+        return _gd_fallback_feedback(body)
 
 
 # --- English Practice: AI acts as a language partner ---

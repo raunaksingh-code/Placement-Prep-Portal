@@ -99,6 +99,20 @@ export interface ChatReply {
   reply: string
 }
 
+export interface GdFeedback {
+  overall_rating: number
+  verdict: string
+  summary: string
+  scores: { name: string; score: number; comment: string }[]
+  strengths: string[]
+  improvements: string[]
+  best_point: string | null
+  model_conclusion: string
+  contributions: number
+  words_spoken: number
+  share_of_discussion: number
+}
+
 export interface HomeSummary {
   topic_count: number
   subject_count: number

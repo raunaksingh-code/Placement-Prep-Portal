@@ -39,6 +39,13 @@ export class ApiError extends Error {
 // build it points at the hosted API, e.g. https://placement-prep-api.onrender.com
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
+// WebSocket URL for an API path: same host as API_BASE (or this page, when the
+// API is proxied through the dev server), with http(s) swapped for ws(s).
+export function wsUrl(path: string): string {
+  const base = API_BASE || window.location.origin
+  return base.replace(/^http/, 'ws') + path
+}
+
 async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) {
     clearAuth()

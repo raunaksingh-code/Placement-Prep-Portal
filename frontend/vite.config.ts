@@ -15,7 +15,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8000',
+      // ws: true also proxies the GD room WebSocket.
+      '/api': { target: 'http://localhost:8000', ws: true },
     },
   },
 })

@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
-import { Bot, FileUp, Loader2, MessagesSquare, Mic, Users, Headphones } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Bot, FileUp, Loader2, MessagesSquare, Mic, Users, Headphones, User as UserIcon } from 'lucide-react'
 import { api } from '../../lib/api'
 import { extractPdfText } from '../../lib/pdf'
 import type { ATSResponse, AnswerResponse, ChatMessage, ChatReply } from '../../lib/types'
 import ChatThread from './ChatThread'
 import InterviewCall from './InterviewCall'
 import GdCall from './GdCall'
+import GdRoom from './GdRoom'
 import EnglishCall from './EnglishCall'
 
 type Tab = 'ats' | 'answer' | 'mock-interview' | 'mock-gd' | 'chatbot' | 'english-practice'
@@ -28,7 +30,10 @@ const GD_TOPICS = [
 ]
 
 export default function AIPage() {
-  const [activeTab, setActiveTab] = useState<Tab>('ats')
+  const [searchParams, setSearchParams] = useSearchParams()
+  // A shared GD invite link looks like /ai-coach?gd=<room-id>.
+  const gdRoomId = searchParams.get('gd')
+  const [activeTab, setActiveTab] = useState<Tab>(gdRoomId ? 'mock-gd' : 'ats')
 
   // ATS State
   const [resumeText, setResumeText] = useState('')
@@ -80,6 +85,41 @@ export default function AIPage() {
   // Virtual GD state
   const [gdTopic, setGdTopic] = useState('')
   const [gdStarted, setGdStarted] = useState(false)
+  const [gdDuration, setGdDuration] = useState(10)
+  const [gdCustomDuration, setGdCustomDuration] = useState('')
+  const [gdMode, setGdMode] = useState<'solo' | 'friends'>('solo')
+  const [gdCreating, setGdCreating] = useState(false)
+  const [gdError, setGdError] = useState('')
+
+  const setGdRoom = (id: string | null) => {
+    const next = new URLSearchParams(searchParams)
+    if (id) next.set('gd', id)
+    else next.delete('gd')
+    setSearchParams(next)
+  }
+
+  const startGd = async (topic: string) => {
+    const t = topic.trim()
+    if (!t) return
+    setGdTopic(t)
+    if (gdMode === 'solo') {
+      setGdStarted(true)
+      return
+    }
+    setGdCreating(true)
+    setGdError('')
+    try {
+      const room = await api<{ id: string }>('/api/gd-rooms', {
+        method: 'POST',
+        body: JSON.stringify({ topic: t, duration_minutes: gdDuration }),
+      })
+      setGdRoom(room.id)
+    } catch (err) {
+      setGdError(err instanceof Error ? err.message : 'Could not create the GD room.')
+    } finally {
+      setGdCreating(false)
+    }
+  }
 
   // English Practice state
   const [englishTopic, setEnglishTopic] = useState('')
@@ -547,26 +587,96 @@ export default function AIPage() {
 
           {activeTab === 'mock-gd' && (
             <div>
-              {!gdStarted ? (
+              {gdRoomId ? (
+                <GdRoom
+                  key={gdRoomId}
+                  roomId={gdRoomId}
+                  onLeave={() => {
+                    setGdRoom(null)
+                    setGdTopic('')
+                  }}
+                />
+              ) : !gdStarted ? (
                 <div className="max-w-md mx-auto text-center py-6">
                   <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-lg mb-4">
                     <Users size={24} />
                   </div>
                   <h2 className="text-xl font-semibold text-slate-900 mb-1">Start a Virtual Group Discussion</h2>
                   <p className="text-sm text-slate-500 mb-6">
-                    Two AI participants, Aisha and Rohan, join the discussion with you and give you
-                    feedback at the end.
+                    Three AI participants - Aisha, Rohan and Kabir - discuss the topic with you like a
+                    real campus GD panel. You get a detailed assessment when time runs out or you end it.
                   </p>
                   <div className="text-left space-y-3">
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100" role="radiogroup" aria-label="Who is taking part">
+                      {([
+                        ['solo', 'Solo practice', UserIcon],
+                        ['friends', 'With friends', Users],
+                      ] as const).map(([mode, label, Icon]) => (
+                        <button
+                          key={mode}
+                          role="radio"
+                          aria-checked={gdMode === mode}
+                          onClick={() => setGdMode(mode)}
+                          className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium transition ${
+                            gdMode === mode ? 'bg-white text-cyan-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Icon size={15} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {gdMode === 'friends' && (
+                      <p className="text-xs text-slate-500">
+                        You'll get an invite link to share. Friends sign in, open it on their own device and
+                        join you on video with the AI participants. You start the GD when everyone is in.
+                      </p>
+                    )}
+                    <label className="block text-sm font-medium text-slate-700">GD duration</label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {[5, 10, 15, 20].map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => {
+                            setGdDuration(m)
+                            setGdCustomDuration('')
+                          }}
+                          className={`px-3.5 py-1.5 rounded-full border text-sm transition ${
+                            gdDuration === m && !gdCustomDuration
+                              ? 'bg-cyan-600 border-cyan-600 text-white'
+                              : 'border-slate-300 text-slate-700 hover:border-cyan-400'
+                          }`}
+                        >
+                          {m} min
+                        </button>
+                      ))}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          value={gdCustomDuration}
+                          onChange={(e) => {
+                            setGdCustomDuration(e.target.value)
+                            const n = parseInt(e.target.value, 10)
+                            if (n >= 1 && n <= 60) setGdDuration(n)
+                          }}
+                          placeholder="Custom"
+                          aria-label="Custom GD duration in minutes"
+                          className={`w-24 px-3 py-1.5 rounded-full border text-sm outline-none focus:ring-2 focus:ring-cyan-500 ${
+                            gdCustomDuration ? 'border-cyan-500' : 'border-slate-300'
+                          }`}
+                        />
+                        <span className="text-xs text-slate-500">min (1-60)</span>
+                      </div>
+                    </div>
                     <label className="block text-sm font-medium text-slate-700">Pick a topic</label>
                     <div className="flex flex-col gap-2">
                       {GD_TOPICS.map((t) => (
                         <button
                           key={t}
-                          onClick={() => {
-                            setGdTopic(t)
-                            setGdStarted(true)
-                          }}
+                          onClick={() => startGd(t)}
+                          disabled={gdCreating}
                           className="text-left px-4 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-700 hover:border-cyan-400 hover:bg-cyan-50 transition"
                         >
                           {t}
@@ -581,13 +691,14 @@ export default function AIPage() {
                         className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-cyan-500 outline-none text-sm"
                       />
                       <button
-                        onClick={() => gdTopic.trim() && setGdStarted(true)}
-                        disabled={!gdTopic.trim()}
+                        onClick={() => startGd(gdTopic)}
+                        disabled={!gdTopic.trim() || gdCreating}
                         className="px-4 py-2.5 bg-cyan-600 text-white font-medium rounded-xl hover:bg-cyan-700 transition disabled:opacity-50"
                       >
-                        Start
+                        {gdCreating ? <Loader2 size={16} className="animate-spin" /> : gdMode === 'friends' ? 'Create room' : 'Start'}
                       </button>
                     </div>
+                    {gdError && <p className="text-xs text-red-600">{gdError}</p>}
                   </div>
                   <p className="text-xs text-slate-400 mt-3">
                     You'll be asked to allow camera and microphone access - this is a real video call
@@ -595,7 +706,7 @@ export default function AIPage() {
                   </p>
                 </div>
               ) : (
-                <GdCall topic={gdTopic} onRestart={restartGd} />
+                <GdCall topic={gdTopic} durationMinutes={gdDuration} onRestart={restartGd} />
               )}
             </div>
           )}

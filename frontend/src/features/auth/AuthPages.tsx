@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { GraduationCap } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+
+// Where to go after signing in or registering. The login pop-up keeps you on
+// the page you opened (e.g. a shared GD invite link); the full-page forms use
+// a `next` passed along in router state. Only same-site paths are allowed.
+function useAfterAuthPath(isModal?: boolean) {
+  const location = useLocation()
+  const here = location.pathname + location.search
+  const fromState = (location.state as { next?: unknown } | null)?.next
+  const next = isModal ? here : typeof fromState === 'string' ? fromState : '/'
+  return next.startsWith('/') && !next.startsWith('//') ? next : '/'
+}
 import { api, setAuth, type User } from '../../lib/api'
 
 interface TokenResponse {
@@ -134,6 +145,7 @@ const btnCls =
 
 export function LoginPage({ isModal }: { isModal?: boolean }) {
   const navigate = useNavigate()
+  const next = useAfterAuthPath(isModal)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -149,7 +161,7 @@ export function LoginPage({ isModal }: { isModal?: boolean }) {
         body: JSON.stringify({ email, password }),
       })
       setAuth(res.access_token, res.user)
-      navigate('/')
+      navigate(next, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {
@@ -166,7 +178,7 @@ export function LoginPage({ isModal }: { isModal?: boolean }) {
         body: JSON.stringify({ credential }),
       })
       setAuth(res.access_token, res.user)
-      navigate('/')
+      navigate(next, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed')
     } finally {
@@ -190,7 +202,7 @@ export function LoginPage({ isModal }: { isModal?: boolean }) {
       <GoogleSignInButton onCredential={submitGoogleCredential} />
       <p className="text-sm text-center text-slate-500 mt-4">
         New here?{' '}
-        <Link to="/register" className="text-emerald-600 hover:underline">Create an account</Link>
+        <Link to="/register" state={{ next }} className="text-emerald-600 hover:underline">Create an account</Link>
       </p>
     </AuthShell>
   )
@@ -198,6 +210,7 @@ export function LoginPage({ isModal }: { isModal?: boolean }) {
 
 export function RegisterPage() {
   const navigate = useNavigate()
+  const next = useAfterAuthPath()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -214,7 +227,7 @@ export function RegisterPage() {
         body: JSON.stringify({ email, full_name: fullName, password }),
       })
       setAuth(res.access_token, res.user)
-      navigate('/')
+      navigate(next, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     } finally {
@@ -233,7 +246,7 @@ export function RegisterPage() {
       </form>
       <p className="text-sm text-center text-slate-500 mt-4">
         Already registered?{' '}
-        <Link to="/login" className="text-indigo-600 hover:underline">Sign in</Link>
+        <Link to="/login" state={{ next }} className="text-indigo-600 hover:underline">Sign in</Link>
       </p>
     </AuthShell>
   )

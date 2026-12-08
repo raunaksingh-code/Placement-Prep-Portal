@@ -6,6 +6,7 @@ export interface VoiceProfile {
   pitch?: number
   rate?: number
   nameHint?: string // substring to look for in available voice names, e.g. "female"
+  nameHints?: string[] // tried in order before nameHint; first voice whose name matches wins
 }
 
 let voicesCache: SpeechSynthesisVoice[] = []
@@ -45,9 +46,13 @@ export async function speak(text: string, profile: VoiceProfile = {}): Promise<v
   const voices = await loadVoices()
   return new Promise((resolve) => {
     const utter = new SpeechSynthesisUtterance(text)
-    if (profile.nameHint) {
-      const match = voices.find((v) => v.name.toLowerCase().includes(profile.nameHint!.toLowerCase()))
-      if (match) utter.voice = match
+    const hints = [...(profile.nameHints ?? []), ...(profile.nameHint ? [profile.nameHint] : [])]
+    for (const hint of hints) {
+      const match = voices.find((v) => v.name.toLowerCase().includes(hint.toLowerCase()))
+      if (match) {
+        utter.voice = match
+        break
+      }
     }
     utter.pitch = profile.pitch ?? 1
     utter.rate = profile.rate ?? 1

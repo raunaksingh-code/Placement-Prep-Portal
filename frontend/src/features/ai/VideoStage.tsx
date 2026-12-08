@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { Mic, MicOff, User, Video, VideoOff } from 'lucide-react'
 
 export interface AiParticipant {
@@ -17,6 +17,53 @@ interface VideoStageProps {
   onToggleCamera: () => void
   onToggleMic: () => void
   caption?: string
+  remotePeers?: RemotePeer[]
+  userLabel?: string
+}
+
+export interface RemotePeer {
+  id: string
+  name: string
+  stream: MediaStream | null
+  speaking: boolean
+  isHost?: boolean
+  connection?: 'connecting' | 'connected' | 'failed'
+}
+
+function RemoteTile({ peer }: { peer: RemotePeer }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (ref.current && ref.current.srcObject !== peer.stream) ref.current.srcObject = peer.stream
+  }, [peer.stream])
+  const hasVideo = !!peer.stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
+  return (
+    <div
+      className={`relative rounded-2xl bg-slate-900 aspect-video overflow-hidden transition-shadow ${
+        peer.speaking ? 'ring-4 ring-emerald-400 shadow-lg shadow-emerald-500/30' : 'ring-1 ring-slate-700'
+      }`}
+    >
+      {/* Kept mounted even without video so the friend's audio still plays. */}
+      <video ref={ref} autoPlay playsInline className={`w-full h-full object-cover ${hasVideo ? '' : 'opacity-0'}`} />
+      {!hasVideo && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white text-xl font-bold">
+            {peer.name[0]?.toUpperCase()}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-400">
+            {peer.connection === 'failed'
+              ? 'Video unavailable on this network'
+              : peer.connection === 'connected' || peer.stream
+                ? 'Camera off'
+                : 'Connecting video...'}
+          </p>
+        </div>
+      )}
+      <span className="absolute bottom-2.5 left-2.5 text-xs font-medium text-white bg-black/40 px-2 py-0.5 rounded-full">
+        {peer.name}
+        {peer.isHost ? ' · Host' : ''}
+      </span>
+    </div>
+  )
 }
 
 function AvatarTile({ participant, speaking }: { participant: AiParticipant; speaking: boolean }) {
@@ -62,28 +109,31 @@ export default function VideoStage({
   onToggleCamera,
   onToggleMic,
   caption,
+  remotePeers = [],
+  userLabel = 'You',
 }: VideoStageProps) {
-  useEffect(() => {
-    // no-op effect kept for future stream lifecycle hooks
-  }, [])
+  const tiles = participants.length + remotePeers.length + 1
 
   return (
     <div className="rounded-2xl bg-slate-950 p-3 sm:p-4">
-      <div className={`grid gap-3 ${participants.length > 1 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+      <div className={`grid gap-3 ${tiles > 4 ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4' : tiles > 3 ? 'grid-cols-2 lg:grid-cols-4' : tiles > 2 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
         {participants.map((p) => (
           <AvatarTile key={p.id} participant={p} speaking={speakingId === p.id} />
         ))}
+        {remotePeers.map((p) => (
+          <RemoteTile key={p.id} peer={p} />
+        ))}
         <div className="relative rounded-2xl bg-slate-900 aspect-video overflow-hidden ring-1 ring-slate-700">
-          {cameraOn ? (
-            <video ref={userVideoRef} autoPlay playsInline muted className="w-full h-full object-cover -scale-x-100" />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-slate-500">
+          {/* Always mounted so the camera stream survives toggling the camera off and on. */}
+          <video ref={userVideoRef} autoPlay playsInline muted className={`w-full h-full object-cover -scale-x-100 ${cameraOn ? '' : 'hidden'}`} />
+          {!cameraOn && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500">
               <User size={32} />
               <p className="mt-2 text-xs">Camera off</p>
             </div>
           )}
           <span className="absolute top-2.5 left-2.5 text-[11px] font-medium text-white/70 bg-black/30 px-2 py-0.5 rounded-full">
-            You
+            {userLabel}
           </span>
           {listening && (
             <span className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[11px] font-medium text-white bg-red-500/90 px-2 py-0.5 rounded-full">
