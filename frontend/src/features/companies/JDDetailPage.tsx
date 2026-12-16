@@ -98,7 +98,7 @@ export default function JDDetailPage() {
 
   return (
     <div>
-      <Link to={`/companies/${jd.company_slug}`} className="text-sm text-indigo-600 hover:underline">
+      <Link to={`/companies/${jd.company_slug}?module=PGDM%202`} className="text-sm text-indigo-600 hover:underline">
         ← {jd.company_name}
       </Link>
       <h1 className="text-2xl font-bold mt-2">{jd.role}</h1>

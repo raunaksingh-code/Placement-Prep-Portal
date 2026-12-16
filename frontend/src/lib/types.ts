@@ -240,6 +240,7 @@ export interface CompanySummary {
   jd_count: number
   question_count: number
   roles: string[]
+  modules: string[] // "PGDM 1" (summer internships) and/or "PGDM 2" (final placements)
 }
 
 export interface JDSummary {
@@ -295,6 +296,8 @@ export interface CompanyDetail {
   job_descriptions: JDSummary[]
   question_count: number
   rounds: string[]
+  modules: string[]
+  module: string | null // the batch this view is limited to, if any
 }
 
 export interface QuestionBankPage {

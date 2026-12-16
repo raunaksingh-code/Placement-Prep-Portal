@@ -8,6 +8,9 @@ class CompanySummary(BaseModel):
     jd_count: int = 0
     question_count: int = 0
     roles: list[str] = []
+    # Batches this company recruited from: "PGDM 1" (summer internships) and/or
+    # "PGDM 2" (final placements).
+    modules: list[str] = []
 
     model_config = {"from_attributes": True}
 
@@ -70,6 +73,9 @@ class CompanyDetailOut(BaseModel):
     job_descriptions: list[JDSummary] = []
     question_count: int = 0
     rounds: list[str] = []
+    modules: list[str] = []
+    # Which batch this view is for (None = everything for the company).
+    module: str | None = None
 
 
 class QuestionBankPage(BaseModel):

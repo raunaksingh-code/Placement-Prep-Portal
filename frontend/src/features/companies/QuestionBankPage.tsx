@@ -259,7 +259,7 @@ export default function QuestionBankPage() {
                 )}
               </div>
               <Link
-                to={`/companies/${items[0].company_slug}`}
+                to={`/companies/${items[0].company_slug}${module === 'PGDM 1' || module === 'PGDM 2' ? `?module=${encodeURIComponent(module)}` : ''}`}
                 className="text-xs text-indigo-600 hover:underline shrink-0"
               >
                 Company page →
