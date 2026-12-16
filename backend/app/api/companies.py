@@ -59,26 +59,56 @@ def _jd_summary(jd: JobDescription) -> JDSummary:
     )
 
 
+# Batches. PGDM 1 recruiting is summer internships; PGDM 2 is final placements.
+# Job descriptions on file all come from final-placement drives, so they count
+# towards PGDM 2; interview questions carry their own module tag.
+JD_MODULE = "PGDM 2"
+MODULES = ("PGDM 1", "PGDM 2")
+
+
+def _plain(value):
+    # These handlers are also called directly from Python (not only via HTTP),
+    # where an omitted argument arrives as the Query(...) default object.
+    if isinstance(value, str):
+        return value
+    default = getattr(value, "default", None)
+    return default if isinstance(default, str) else None
+
+
+def _company_modules(db: Session) -> dict[int, list[str]]:
+    mods: dict[int, set[str]] = {}
+    for (cid,) in db.query(JobDescription.company_id).distinct():
+        mods.setdefault(cid, set()).add(JD_MODULE)
+    for cid, module in db.query(InterviewQuestion.company_id, InterviewQuestion.module).distinct():
+        mods.setdefault(cid, set()).add(module or "PGDM 2")
+    return {cid: sorted(m) for cid, m in mods.items()}
+
+
 @router.get("/companies", response_model=list[CompanySummary])
 def list_companies(
     q: str | None = Query(None, description="Filter by company name"),
-    module: str | None = Query(None, description="Filter by question bank module"),
+    module: str | None = Query(None, description='Batch: "PGDM 1" (summer internships) or "PGDM 2" (final placements)'),
     db: Session = Depends(get_db),
 ):
-    q_str = q if isinstance(q, str) else (q.default if hasattr(q, "default") and isinstance(q.default, str) else None)
-    module_str = module if isinstance(module, str) else (module.default if hasattr(module, "default") and isinstance(module.default, str) else None)
+    q_str = _plain(q)
+    module_str = _plain(module)
+    if module_str not in MODULES:
+        module_str = None
+    include_jds = module_str in (None, JD_MODULE)
+
+    modules_by_company = _company_modules(db)
 
     query = db.query(Company)
     if q_str:
         query = query.filter(Company.name.ilike(f"%{q_str}%"))
-    if module_str:
-        query = query.join(InterviewQuestion).filter(InterviewQuestion.module == module_str).distinct()
     companies = query.order_by(Company.name).all()
+    if module_str:
+        companies = [c for c in companies if module_str in modules_by_company.get(c.id, [])]
 
-    jd_counts = dict(
-        db.query(JobDescription.company_id, func.count(JobDescription.id))
-        .group_by(JobDescription.company_id)
-        .all()
+    jd_counts = (
+        dict(db.query(JobDescription.company_id, func.count(JobDescription.id)).group_by(JobDescription.company_id).all())
+        if include_jds
+        else {}
     )
     q_query = db.query(InterviewQuestion.company_id, func.count(InterviewQuestion.id))
     if module_str:
@@ -86,8 +116,9 @@ def list_companies(
     q_counts = dict(q_query.group_by(InterviewQuestion.company_id).all())
 
     roles_by_company: dict[int, list[str]] = {}
-    for company_id, role in db.query(JobDescription.company_id, JobDescription.role).all():
-        roles_by_company.setdefault(company_id, []).append(role)
+    if include_jds:
+        for company_id, role in db.query(JobDescription.company_id, JobDescription.role).all():
+            roles_by_company.setdefault(company_id, []).append(role)
 
     iq_query = db.query(InterviewQuestion.company_id, InterviewQuestion.role)
     if module_str:
@@ -105,43 +136,56 @@ def list_companies(
             jd_count=jd_counts.get(c.id, 0),
             question_count=q_counts.get(c.id, 0),
             roles=sorted(roles_by_company.get(c.id, []))[:6],
+            modules=modules_by_company.get(c.id, []),
         )
         for c in companies
     ]
 
 
 @router.get("/companies/{slug}", response_model=CompanyDetailOut)
-def company_detail(slug: str, db: Session = Depends(get_db)):
+def company_detail(
+    slug: str,
+    module: str | None = Query(None, description='Limit to one batch: "PGDM 1" or "PGDM 2"'),
+    db: Session = Depends(get_db),
+):
     company = db.query(Company).filter(Company.slug == slug).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
+    module_str = _plain(module)
+    if module_str not in MODULES:
+        module_str = None
 
-    jds = (
-        db.query(JobDescription)
-        .options(joinedload(JobDescription.company))
-        .filter(JobDescription.company_id == company.id)
-        .order_by(JobDescription.role)
-        .all()
-    )
-    rounds = [
-        r[0]
-        for r in db.query(InterviewQuestion.round_name)
-        .filter(InterviewQuestion.company_id == company.id)
-        .distinct()
-        .all()
-    ]
-    q_count = (
-        db.query(func.count(InterviewQuestion.id))
-        .filter(InterviewQuestion.company_id == company.id)
-        .scalar()
-    )
+    jds = []
+    if module_str in (None, JD_MODULE):
+        jds = (
+            db.query(JobDescription)
+            .options(joinedload(JobDescription.company))
+            .filter(JobDescription.company_id == company.id)
+            .order_by(JobDescription.role)
+            .all()
+        )
+    rounds_q = db.query(InterviewQuestion.round_name).filter(InterviewQuestion.company_id == company.id)
+    count_q = db.query(func.count(InterviewQuestion.id)).filter(InterviewQuestion.company_id == company.id)
+    if module_str:
+        rounds_q = rounds_q.filter(InterviewQuestion.module == module_str)
+        count_q = count_q.filter(InterviewQuestion.module == module_str)
+    rounds = [r[0] for r in rounds_q.distinct().all()]
+
+    modules: set[str] = set()
+    if db.query(JobDescription.id).filter(JobDescription.company_id == company.id).first():
+        modules.add(JD_MODULE)
+    for (m,) in db.query(InterviewQuestion.module).filter(InterviewQuestion.company_id == company.id).distinct():
+        modules.add(m or "PGDM 2")
+
     return CompanyDetailOut(
         id=company.id,
         slug=company.slug,
         name=company.name,
         job_descriptions=[_jd_summary(jd) for jd in jds],
-        question_count=q_count or 0,
+        question_count=count_q.scalar() or 0,
         rounds=sorted(rounds, key=lambda r: ROUND_ORDER.index(r) if r in ROUND_ORDER else 99),
+        modules=sorted(modules),
+        module=module_str,
     )
 
 
