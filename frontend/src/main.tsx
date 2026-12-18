@@ -1,6 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+// Poppins is bundled with the site instead of loaded from Google Fonts, so
+// visitors' browsers make no request to a third party just to render text.
+import '@fontsource/poppins/latin-400.css'
+import '@fontsource/poppins/latin-500.css'
+import '@fontsource/poppins/latin-600.css'
+import '@fontsource/poppins/latin-700.css'
+import '@fontsource/poppins/latin-800.css'
+import '@fontsource/poppins/latin-900.css'
 import './index.css'
 import Layout from './app/Layout.tsx'
 import { LoginPage, RegisterPage, ForgotPasswordPage } from './features/auth/AuthPages.tsx'
@@ -26,7 +34,7 @@ import UserProfilePage from './features/network/UserProfilePage.tsx'
 import AIPage from './features/ai/AIPage.tsx'
 import AdminPage from './features/admin/AdminPage.tsx'
 import BusinessNewsPage from './features/news/BusinessNewsPage.tsx'
-import { PrivacyPolicyPage, TermsOfServicePage } from './features/legal/LegalPages.tsx'
+import { PrivacyPolicyPage, RefundPolicyPage, TermsOfServicePage } from './features/legal/LegalPages.tsx'
 import AboutPage from './features/about/AboutPage.tsx'
 import ContactPage from './features/contact/ContactPage.tsx'
 
@@ -83,6 +91,7 @@ const router = createBrowserRouter([
       { path: 'admin', element: <AdminPage /> },
       { path: 'privacy', element: <PrivacyPolicyPage /> },
       { path: 'terms', element: <TermsOfServicePage /> },
+      { path: 'refund-policy', element: <RefundPolicyPage /> },
       { path: 'about', element: <AboutPage /> },
       { path: 'contact', element: <ContactPage /> },
     ],

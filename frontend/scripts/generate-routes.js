@@ -113,6 +113,12 @@ const routes = [
     canonical: 'https://placementmantra.shop/terms'
   },
   {
+    path: 'refund-policy',
+    title: 'Refund & Cancellation Policy | Placement Mantra',
+    description: 'Refund and cancellation policy for Placement Mantra. The platform is free to use with no charges.',
+    canonical: 'https://placementmantra.shop/refund-policy'
+  },
+  {
     path: 'aptitude',
     title: 'Aptitude Preparation & Practice | Placement Mantra',
     description: 'Master quantitative aptitude, logical reasoning, and verbal ability with curated practice modules and mock tests.',

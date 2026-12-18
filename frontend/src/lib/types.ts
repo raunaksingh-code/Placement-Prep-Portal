@@ -53,6 +53,7 @@ export interface UserProfile extends User {
   connection_count: number
   connection_status: ConnectionStatus
   connection_id: number | null
+  has_password?: boolean | null
 }
 
 export interface ConnectionRequest {

@@ -297,3 +297,107 @@ def test_docs_hidden_in_production(monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(main_module)
+
+
+# --- Account deletion (DPDP right to erasure) ------------------------------------
+
+def _seed_activity(user_email: str, other_email: str):
+    """Give the user a resume, skill (endorsed by someone else), connection,
+    messages both ways and a test attempt - every table tied to a user."""
+    from app.models.connection import Connection
+    from app.models.message import Message
+    from app.models.resume import Resume
+    from app.models.skill import Skill, SkillEndorsement
+    from app.models.test import Test, TestAttempt
+
+    db = Session()
+    me = db.query(User).filter_by(email=user_email).one()
+    other = db.query(User).filter_by(email=other_email).one()
+    db.add(Resume(user_id=me.id, filename="cv.pdf", content_type="application/pdf", data=b"%PDF-1.4"))
+    skill = Skill(user_id=me.id, name="Excel")
+    db.add(skill)
+    db.flush()
+    db.add(SkillEndorsement(skill_id=skill.id, endorser_id=other.id))
+    db.add(Connection(requester_id=me.id, addressee_id=other.id, status="accepted"))
+    db.add(Message(sender_id=me.id, receiver_id=other.id, content="hi"))
+    db.add(Message(sender_id=other.id, receiver_id=me.id, content="hello"))
+    test = Test(title="Mock 1")
+    db.add(test)
+    db.flush()
+    db.add(TestAttempt(user_id=me.id, test_id=test.id, total=10))
+    db.commit()
+    ids = (me.id, other.id)
+    db.close()
+    return ids
+
+
+def _remaining_rows(user_id: int) -> int:
+    from sqlalchemy import or_
+
+    from app.models.connection import Connection
+    from app.models.message import Message
+    from app.models.resume import Resume
+    from app.models.skill import Skill
+    from app.models.test import TestAttempt
+
+    db = Session()
+    try:
+        return sum(
+            [
+                db.query(User).filter_by(id=user_id).count(),
+                db.query(Resume).filter_by(user_id=user_id).count(),
+                db.query(Skill).filter_by(user_id=user_id).count(),
+                db.query(TestAttempt).filter_by(user_id=user_id).count(),
+                db.query(Message).filter(or_(Message.sender_id == user_id, Message.receiver_id == user_id)).count(),
+                db.query(Connection)
+                .filter(or_(Connection.requester_id == user_id, Connection.addressee_id == user_id))
+                .count(),
+            ]
+        )
+    finally:
+        db.close()
+
+
+def test_user_can_delete_own_account_with_password():
+    headers = auth_headers("me@test.com")
+    register("friend@test.com", ip="10.3.0.1")
+    me_id, friend_id = _seed_activity("me@test.com", "friend@test.com")
+
+    wrong = client.request("DELETE", "/api/auth/me", json={"password": "not-it"}, headers=headers)
+    assert wrong.status_code == 403
+    assert _remaining_rows(me_id) > 0
+
+    res = client.request("DELETE", "/api/auth/me", json={"password": PASSWORD}, headers=headers)
+    assert res.status_code == 204
+    assert _remaining_rows(me_id) == 0
+    # The other user is untouched and the old token no longer works.
+    db = Session()
+    assert db.query(User).filter_by(id=friend_id).count() == 1
+    db.close()
+    assert client.get("/api/auth/me", headers=headers).status_code == 401
+
+
+def test_google_only_account_confirms_with_delete():
+    db = Session()
+    db.add(User(email="g@test.com", full_name="G", google_id="g-123"))
+    db.commit()
+    db.close()
+    headers = {"Authorization": f"Bearer {create_access_token('g@test.com')}"}
+    me = client.get("/api/auth/me", headers=headers).json()
+    assert me["has_password"] is False
+    assert client.request("DELETE", "/api/auth/me", json={"confirm": "nope"}, headers=headers).status_code == 400
+    assert client.request("DELETE", "/api/auth/me", json={"confirm": "DELETE"}, headers=headers).status_code == 204
+
+
+def test_admin_delete_removes_messages_and_attempts():
+    register("victim@test.com", ip="10.4.0.1")
+    register("friend@test.com", ip="10.4.0.2")
+    victim_id, _ = _seed_activity("victim@test.com", "friend@test.com")
+    db = Session()
+    db.add(User(email="boss@test.com", full_name="Boss", is_admin=True))
+    db.commit()
+    db.close()
+    headers = {"Authorization": f"Bearer {create_access_token('boss@test.com')}"}
+    res = client.delete(f"/api/admin/users/{victim_id}", headers=headers)
+    assert res.status_code == 204
+    assert _remaining_rows(victim_id) == 0

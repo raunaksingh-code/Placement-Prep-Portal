@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import DeleteAccountSection from './DeleteAccountSection'
 import { api, apiUpload, ApiError, downloadFile, getUser } from '../../lib/api'
 import type { Education, Experience, Resume, Skill, UserProfile } from '../../lib/types'
 import { li } from '../network/linkedinTheme'
@@ -77,6 +78,7 @@ export default function ProfilePage() {
         <SkillsSection skills={profile.skills} onChange={(skills) => setProfile((p) => (p ? { ...p, skills } : p))} />
 
         <ResumeSection resume={profile.resume} onChange={(resume) => setProfile((p) => (p ? { ...p, resume } : p))} />
+        <DeleteAccountSection hasPassword={profile.has_password !== false} />
       </div>
 
       <div className="hidden lg:block sticky top-20">
@@ -554,7 +556,7 @@ function ResumeSection({ resume, onChange }: { resume: Resume | null; onChange: 
         </div>
       ) : (
         <p className="text-sm text-black/50">
-          No resume uploaded yet. PDF or Word, up to 5MB — visible to anyone viewing your profile.
+          No resume uploaded yet. PDF or Word, up to 5MB — visible only to you and site admins.
         </p>
       )}
     </SectionCard>

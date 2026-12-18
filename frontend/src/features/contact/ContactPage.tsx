@@ -2,6 +2,7 @@ import { Mail, Phone, MessageCircle, Send, Clock, Sparkles, CheckCircle2, Loader
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { api } from '../../lib/api'
+import ConsentCheckbox from '../../components/ConsentCheckbox'
 
 export default function ContactPage() {
   const [name, setName] = useState('')
@@ -9,6 +10,7 @@ export default function ContactPage() {
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [agreed, setAgreed] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -144,6 +146,7 @@ export default function ContactPage() {
                     type="button"
                     onClick={() => {
                       setSubmitted(false)
+                      setAgreed(false)
                       setName('')
                       setEmail('')
                       setMessage('')
@@ -199,11 +202,22 @@ export default function ContactPage() {
                   />
                 </div>
 
-                <div className="pt-2 flex items-center justify-between">
-                  <span className="text-xs text-slate-400">Delivered directly to Telegram alert</span>
+                <ConsentCheckbox
+                  checked={agreed}
+                  onChange={setAgreed}
+                  label={
+                    <>
+                      I agree that Placement Mantra may use my name, email and message to reply to me, as described in the{' '}
+                      <Link to="/privacy" className="text-emerald-600 hover:underline">Privacy Policy</Link>. Messages are delivered to
+                      us via Telegram and email.
+                    </>
+                  }
+                />
+
+                <div className="pt-2 flex items-center justify-end">
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || !agreed}
                     className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm shadow-emerald-600/20 transition-all disabled:opacity-50"
                   >
                     {submitting ? (

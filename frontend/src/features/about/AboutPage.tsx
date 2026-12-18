@@ -16,7 +16,7 @@ export default function AboutPage() {
           Empowering Business School Aspirants for <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 to-teal-600">Career Success</span>
         </h1>
         <p className="text-slate-500 mt-4 text-base sm:text-lg leading-relaxed">
-          Placement Mantra is an elite, all-in-one placement preparation ecosystem designed specifically for MBA graduates and management professionals. 
+          Placement Mantra is an all-in-one placement preparation platform built for MBA and management students. 
           From structured aptitude modules and domain-specific knowledge to company intelligence and an AI Placement Coach, everything is crafted to turn interviews into offers.
         </p>
       </div>

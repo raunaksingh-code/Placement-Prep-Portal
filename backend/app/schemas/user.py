@@ -131,6 +131,9 @@ class UserProfileOut(UserOut):
     # "self" | "none" | "pending_outgoing" | "pending_incoming" | "connected"
     connection_status: str = "none"
     connection_id: int | None = None
+    # Only meaningful on your own profile: whether deleting the account asks
+    # for a password (password accounts) or a typed confirmation (Google-only).
+    has_password: bool | None = None
 
 
 class TokenOut(BaseModel):

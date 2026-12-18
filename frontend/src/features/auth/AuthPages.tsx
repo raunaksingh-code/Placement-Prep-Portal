@@ -13,6 +13,7 @@ function useAfterAuthPath(isModal?: boolean) {
   return next.startsWith('/') && !next.startsWith('//') ? next : '/'
 }
 import { api, setAuth, type User } from '../../lib/api'
+import ConsentCheckbox from '../../components/ConsentCheckbox'
 
 interface TokenResponse {
   access_token: string
@@ -215,6 +216,7 @@ export function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
 
   async function submit(e: FormEvent) {
@@ -241,8 +243,20 @@ export function RegisterPage() {
         <input className={inputCls} placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
         <input className={inputCls} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input className={inputCls} type="password" placeholder="Password (min 8 characters)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} maxLength={128} required />
+        <ConsentCheckbox
+          checked={agreed}
+          onChange={setAgreed}
+          label={
+            <>
+              I am 18 or older and agree to the{' '}
+              <Link to="/terms" target="_blank" className="text-emerald-600 hover:underline">Terms of Service</Link> and{' '}
+              <Link to="/privacy" target="_blank" className="text-emerald-600 hover:underline">Privacy Policy</Link>, and consent to
+              my data being processed as described there.
+            </>
+          }
+        />
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button className={btnCls} disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
+        <button className={btnCls} disabled={busy || !agreed}>{busy ? 'Creating…' : 'Create account'}</button>
       </form>
       <p className="text-sm text-center text-slate-500 mt-4">
         Already registered?{' '}

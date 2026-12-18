@@ -4,6 +4,8 @@ import { api, clearAuth, getToken, getUser } from '../lib/api'
 import { LoginPage } from '../features/auth/AuthPages'
 import HomePage from '../features/home/HomePage'
 import { useState, useEffect, useRef } from 'react'
+import { BUSINESS } from '../lib/business'
+import StorageNotice from '../components/StorageNotice'
 
 const NAV = [
   { to: '/aptitude', label: 'Aptitude' },
@@ -274,18 +276,21 @@ export default function Layout() {
               <ul className="space-y-2 text-sm text-slate-500">
                 <li><Link to="/privacy" className="hover:text-slate-900 transition-colors">Privacy Policy</Link></li>
                 <li><Link to="/terms" className="hover:text-slate-900 transition-colors">Terms of Service</Link></li>
-                <li><Link to="/terms" className="hover:text-slate-900 transition-colors">Placement Code of Conduct</Link></li>
-                <li><span className="text-slate-400 text-xs">Encrypted Resume Storage</span></li>
+                <li><Link to="/refund-policy" className="hover:text-slate-900 transition-colors">Refund & Cancellation</Link></li>
+                <li><Link to="/privacy#grievance" className="hover:text-slate-900 transition-colors">Grievance Officer</Link></li>
               </ul>
             </div>
           </div>
 
           <div className="border-t border-slate-200/80 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-            <p>© {new Date().getFullYear()} Placement Mantra. Founded by Raunak Singh.</p>
-            <p>Confidential institutional materials. All rights reserved.</p>
+            <p>
+              © {new Date().getFullYear()} {BUSINESS.name} &middot; Proprietor: {BUSINESS.owner} &middot; {BUSINESS.location} &middot; Udyam Reg. No. {BUSINESS.udyam}
+            </p>
+            <p>Free to use &middot; No hidden charges &middot; All rights reserved.</p>
           </div>
         </div>
       </footer>
+      <StorageNotice />
     </div>
   )
 }
