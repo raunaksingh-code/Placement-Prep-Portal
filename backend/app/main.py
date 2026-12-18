@@ -5,7 +5,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import admin, auth, companies, connections, gd_rooms, guides, home, learning, practice, profile, progress, projects, ai, messages, news, notifications
+from app.api import admin, auth, campus, companies, connections, gd_rooms, guides, home, learning, practice, profile, progress, projects, ai, messages, news, notifications
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.services.news_service import NewsService
@@ -73,6 +73,7 @@ app.include_router(auth.router)
 app.include_router(learning.router)
 app.include_router(practice.router)
 app.include_router(companies.router)
+app.include_router(campus.router)
 app.include_router(progress.router)
 app.include_router(guides.router)
 app.include_router(projects.router)

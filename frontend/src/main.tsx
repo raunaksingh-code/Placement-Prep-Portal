@@ -27,6 +27,7 @@ import CompanyListPage from './features/companies/CompanyListPage.tsx'
 import CompanyDetailPage from './features/companies/CompanyDetailPage.tsx'
 import JDDetailPage from './features/companies/JDDetailPage.tsx'
 import QuestionBankPage from './features/companies/QuestionBankPage.tsx'
+import CampusGate from './components/CampusGate.tsx'
 
 import ProfilePage from './features/profile/ProfilePage.tsx'
 import NetworkPage from './features/network/NetworkPage.tsx'
@@ -80,10 +81,11 @@ const router = createBrowserRouter([
       { path: 'interview-prep/:slug', element: <GuideDetailPage /> },
       { path: 'tests/:testId', element: <TestPage /> },
       { path: 'attempts/:attemptId', element: <ResultPage /> },
-      { path: 'companies', element: <CompanyListPage /> },
-      { path: 'companies/:slug', element: <CompanyDetailPage /> },
-      { path: 'jds/:slug', element: <JDDetailPage /> },
-      { path: 'question-bank', element: <QuestionBankPage /> },
+      // Confidential material: only on the campus Wi-Fi (enforced by the API).
+      { path: 'companies', element: <CampusGate><CompanyListPage /></CampusGate> },
+      { path: 'companies/:slug', element: <CampusGate><CompanyDetailPage /></CampusGate> },
+      { path: 'jds/:slug', element: <CampusGate><JDDetailPage /></CampusGate> },
+      { path: 'question-bank', element: <CampusGate><QuestionBankPage /></CampusGate> },
       { path: 'profile', element: <ProfilePage /> },
       { path: 'network', element: <NetworkPage /> },
       { path: 'users/:id', element: <UserProfilePage /> },

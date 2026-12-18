@@ -351,6 +351,7 @@ export interface GuideDetail {
   question_count: number
   questions: GuideQuestion[]
   top_companies: string[]
+  questions_locked?: boolean
 }
 
 export interface ProgressSummary {

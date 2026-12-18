@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user
+from app.core.campus import campus_access
+from app.models.user import User
 from app.db.session import get_db
 from app.models.company import Company, InterviewQuestion
 from app.models.guide import InterviewGuide
@@ -40,8 +42,10 @@ def list_guides(db: Session = Depends(get_db)):
 @router.get("/guides/{slug}", response_model=GuideDetail)
 def guide_detail(
     slug: str,
+    request: Request,
     question_limit: int = Query(25, ge=1, le=200),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     guide = db.query(InterviewGuide).filter(InterviewGuide.slug == slug).first()
     if not guide:
@@ -51,7 +55,9 @@ def guide_detail(
     total = 0
     top_companies: list[str] = []
 
-    if guide.question_category:
+    questions_locked = bool(guide.question_category) and not campus_access(request, current_user)
+
+    if guide.question_category and not questions_locked:
         base = (
             db.query(InterviewQuestion)
             .options(joinedload(InterviewQuestion.company))
@@ -103,4 +109,5 @@ def guide_detail(
         question_count=total,
         questions=questions,
         top_companies=top_companies,
+        questions_locked=questions_locked,
     )
