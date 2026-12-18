@@ -56,7 +56,7 @@ def _auth_as(user_id: int):
 
 def test_resume_upload():
     _auth_as(10)
-    file_content = b"PDF content"
+    file_content = b"%PDF-1.4 fake resume content"
     files = {"file": ("resume.pdf", BytesIO(file_content), "application/pdf")}
     response = client.post("/api/profile/resume", files=files)
     assert response.status_code == 200
@@ -67,7 +67,7 @@ def test_resume_download_owner():
     _auth_as(10)
     response = client.get("/api/profile/resume/10")
     assert response.status_code == 200
-    assert response.content == b"PDF content"
+    assert response.content == b"%PDF-1.4 fake resume content"
 
 def test_resume_download_unauthorized():
     _auth_as(11)
@@ -78,4 +78,4 @@ def test_resume_download_admin():
     _auth_as(12)
     response = client.get("/api/profile/resume/10")
     assert response.status_code == 200
-    assert response.content == b"PDF content"
+    assert response.content == b"%PDF-1.4 fake resume content"

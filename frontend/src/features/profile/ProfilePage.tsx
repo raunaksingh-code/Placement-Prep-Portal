@@ -4,6 +4,7 @@ import type { Education, Experience, Resume, Skill, UserProfile } from '../../li
 import { li } from '../network/linkedinTheme'
 import { SuggestionsRail } from '../network/SuggestionsRail'
 import { EducationList, ExperienceList, SectionCard, SkillChips } from './sections'
+import { safeUrl } from '../../lib/safeUrl'
 
 const inputCls = li.input
 const primaryBtnCls = li.primaryBtn
@@ -90,6 +91,7 @@ function IntroCard({ profile, onUpdate }: { profile: UserProfile; onUpdate: (pat
   const [saving, setSaving] = useState(false)
   const [formData, setFormData] = useState<Partial<UserProfile>>(profile)
   const [successMsg, setSuccessMsg] = useState('')
+  const [saveError, setSaveError] = useState('')
 
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -99,6 +101,7 @@ function IntroCard({ profile, onUpdate }: { profile: UserProfile; onUpdate: (pat
   const handleSave = async (e: FormEvent) => {
     e.preventDefault()
     setSaving(true)
+    setSaveError('')
     try {
       const updated = await api<UserProfile>('/api/auth/me', { method: 'PUT', body: JSON.stringify(formData) })
       onUpdate(updated)
@@ -106,7 +109,7 @@ function IntroCard({ profile, onUpdate }: { profile: UserProfile; onUpdate: (pat
       setSuccessMsg('Profile updated successfully!')
       setTimeout(() => setSuccessMsg(''), 3000)
     } catch (err) {
-      console.error(err)
+      setSaveError(err instanceof Error ? err.message : 'Could not save your profile. Please try again.')
     } finally {
       setSaving(false)
     }
@@ -148,15 +151,15 @@ function IntroCard({ profile, onUpdate }: { profile: UserProfile; onUpdate: (pat
             {profile.headline && <p className="text-black/80 font-medium">{profile.headline}</p>}
             {profile.domain && <p className="text-sm font-medium" style={{ color: li.blue }}>{profile.domain}</p>}
             {profile.bio && <p className="text-black/70 whitespace-pre-wrap text-sm mt-2">{profile.bio}</p>}
-            {(profile.linkedin_url || profile.github_url) && (
+            {(safeUrl(profile.linkedin_url) || safeUrl(profile.github_url)) && (
               <div className="flex gap-4 pt-2">
-                {profile.linkedin_url && (
-                  <a href={profile.linkedin_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-[#0A66C2]">
+                {safeUrl(profile.linkedin_url) && (
+                  <a href={safeUrl(profile.linkedin_url)} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-[#0A66C2]">
                     LinkedIn ↗
                   </a>
                 )}
-                {profile.github_url && (
-                  <a href={profile.github_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-black/90">
+                {safeUrl(profile.github_url) && (
+                  <a href={safeUrl(profile.github_url)} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-black/90">
                     GitHub ↗
                   </a>
                 )}
@@ -211,8 +214,13 @@ function IntroCard({ profile, onUpdate }: { profile: UserProfile; onUpdate: (pat
               />
             </div>
 
+            {saveError && (
+              <p role="alert" className="text-sm text-red-600">
+                {saveError}
+              </p>
+            )}
             <div className="pt-2 flex justify-end gap-3">
-              <button type="button" onClick={() => setEditing(false)} className="px-4 py-2 text-sm font-medium text-black/60 hover:text-black/90">
+              <button type="button" onClick={() => { setEditing(false); setSaveError('') }} className="px-4 py-2 text-sm font-medium text-black/60 hover:text-black/90">
                 Cancel
               </button>
               <button type="submit" disabled={saving} className={primaryBtnCls}>

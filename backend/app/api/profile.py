@@ -23,6 +23,41 @@ RESUME_CONTENT_TYPES = {
 }
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 
+# File signatures. The browser-supplied content type is only a label, so the
+# bytes themselves must match it.
+_PDF_MAGIC = b"%PDF-"
+_DOC_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # legacy .doc (OLE2)
+_ZIP_MAGIC = b"PK\x03\x04"  # .docx is a zip container
+_EXTENSIONS = {
+    "application/pdf": ".pdf",
+    "application/msword": ".doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+}
+
+
+def _content_matches_type(data: bytes, content_type: str | None) -> bool:
+    if content_type == "application/pdf":
+        # Some generators put a few bytes before the header; the spec allows 1KB.
+        return _PDF_MAGIC in data[:1024]
+    if content_type == "application/msword":
+        return data.startswith(_DOC_MAGIC)
+    if content_type == _EXTENSION_DOCX:
+        return data.startswith(_ZIP_MAGIC) and b"word/" in data[:65536]
+    return False
+
+
+_EXTENSION_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _safe_filename(name: str | None, content_type: str | None) -> str:
+    """Keep a readable name but strip paths, quotes and control characters -
+    it is echoed back in a Content-Disposition header on download."""
+    import re
+    base = (name or "resume").replace("\\", "/").split("/")[-1]
+    base = re.sub(r"[^A-Za-z0-9 ._()-]", "_", base).strip(" .") or "resume"
+    stem = base.rsplit(".", 1)[0][:100] or "resume"
+    return stem + _EXTENSIONS.get(content_type or "", "")
+
 
 def skill_out(db: Session, skill: Skill, viewer_id: int) -> SkillOut:
     return SkillOut(
@@ -142,16 +177,20 @@ async def upload_resume(
 ):
     if file.content_type not in RESUME_CONTENT_TYPES:
         raise HTTPException(status_code=400, detail="Resume must be a PDF or Word document")
-    data = await file.read()
+    # Read at most one byte past the limit so an oversized upload is rejected
+    # without pulling the whole thing into memory.
+    data = await file.read(MAX_RESUME_BYTES + 1)
     if not data:
         raise HTTPException(status_code=400, detail="Resume file is empty")
     file_size = len(data)
     if file_size > MAX_RESUME_BYTES:
         raise HTTPException(status_code=400, detail="Resume must be under 5MB")
+    if not _content_matches_type(data, file.content_type):
+        raise HTTPException(status_code=400, detail="That file doesn't look like a real PDF or Word document")
 
     # Generate safe unique key
     storage_key = f"resumes/{uuid.uuid4()}"
-    filename = file.filename or "resume"
+    filename = _safe_filename(file.filename, file.content_type)
     
     # Save to object storage
     storage.save(data, storage_key, file.content_type)
@@ -203,10 +242,12 @@ def download_resume(user_id: int, db: Session = Depends(get_db), current_user: U
     resume = db.query(Resume).filter(Resume.user_id == user_id).first()
     if not resume:
         raise HTTPException(status_code=404, detail="No resume uploaded")
-        
+    # Older uploads were stored with the raw client file name.
+    download_name = _safe_filename(resume.filename, resume.content_type)
+
     # Attempt to get presigned URL if storage provider supports it
     if resume.storage_key:
-        url = storage.get_presigned_url(resume.storage_key, resume.filename, resume.content_type)
+        url = storage.get_presigned_url(resume.storage_key, download_name, resume.content_type)
         if url:
             return RedirectResponse(url)
             
@@ -224,5 +265,5 @@ def download_resume(user_id: int, db: Session = Depends(get_db), current_user: U
     return Response(
         content=content,
         media_type=resume.content_type,
-        headers={"Content-Disposition": f'attachment; filename="{resume.filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
     )

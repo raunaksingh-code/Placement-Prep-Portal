@@ -6,6 +6,7 @@ import { EducationList, ExperienceList, SectionCard, SkillChips } from '../profi
 import { ConnectButton } from './ConnectButton'
 import { li } from './linkedinTheme'
 import { SuggestionsRail } from './SuggestionsRail'
+import { safeUrl } from '../../lib/safeUrl'
 
 export default function UserProfilePage() {
   const { id } = useParams<{ id: string }>()
@@ -107,15 +108,15 @@ export default function UserProfilePage() {
               </div>
             )}
 
-            {(profile.linkedin_url || profile.github_url) && (
+            {(safeUrl(profile.linkedin_url) || safeUrl(profile.github_url)) && (
               <div className="flex gap-4 pt-4 mt-4 border-t border-black/10">
-                {profile.linkedin_url && (
-                  <a href={profile.linkedin_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-[#0A66C2] transition">
+                {safeUrl(profile.linkedin_url) && (
+                  <a href={safeUrl(profile.linkedin_url)} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-[#0A66C2] transition">
                     LinkedIn ↗
                   </a>
                 )}
-                {profile.github_url && (
-                  <a href={profile.github_url} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-black/90 transition">
+                {safeUrl(profile.github_url) && (
+                  <a href={safeUrl(profile.github_url)} target="_blank" rel="noreferrer" className="text-sm font-medium text-black/50 hover:text-black/90 transition">
                     GitHub ↗
                   </a>
                 )}

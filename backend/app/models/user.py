@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy import Boolean, DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -30,6 +30,8 @@ class User(Base):
     # user's first sign-in after this column was added.
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     
-    # OTP for password resets
+    # Password reset: SHA-256 of the one-time code (never the code itself),
+    # its expiry, and how many wrong guesses have been made against it.
     reset_otp: Mapped[str | None] = mapped_column(String, nullable=True)
     reset_otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reset_otp_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

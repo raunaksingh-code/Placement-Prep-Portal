@@ -1,6 +1,8 @@
 from datetime import datetime
+from typing import Annotated
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, EmailStr
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.education import EducationOut
 from app.schemas.experience import ExperienceOut
@@ -8,10 +10,57 @@ from app.schemas.resume import ResumeOut
 from app.schemas.skill import SkillOut
 
 
+PASSWORD_MIN_LENGTH = 8
+# bcrypt only reads the first 72 bytes; cap well below anything abusive.
+PASSWORD_MAX_LENGTH = 128
+
+
+def _check_password(value: str) -> str:
+    if len(value) < PASSWORD_MIN_LENGTH:
+        raise ValueError(f"Password must be at least {PASSWORD_MIN_LENGTH} characters long.")
+    if len(value) > PASSWORD_MAX_LENGTH:
+        raise ValueError(f"Password must be at most {PASSWORD_MAX_LENGTH} characters long.")
+    if value.strip() == "":
+        raise ValueError("Password cannot be blank.")
+    return value
+
+
+PasswordField = Annotated[str, AfterValidator(_check_password)]
+
+
+def safe_profile_url(value: str | None) -> str | None:
+    """Accept only http(s) links with a host. Anything else - notably
+    `javascript:` or `data:` URLs, which would run script when clicked - is
+    rejected. A bare domain such as linkedin.com/in/x gets https:// added."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > 500:
+        raise ValueError("Link is too long.")
+    if "://" not in value and ":" not in value.split("/")[0]:
+        value = "https://" + value
+    parsed = urlparse(value)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Link must be a web address starting with https://")
+    if any(ch.isspace() for ch in value) or "<" in value or ">" in value or '"' in value:
+        raise ValueError("Link contains characters that are not allowed.")
+    return value
+
+
+def _display_safe_url(value: str | None) -> str | None:
+    # For responses: never hand an unsafe stored link back to a browser.
+    try:
+        return safe_profile_url(value)
+    except ValueError:
+        return None
+
+
 class UserRegister(BaseModel):
     email: EmailStr
-    full_name: str
-    password: str
+    full_name: str = Field(min_length=1, max_length=120)
+    password: PasswordField
 
 
 class UserLogin(BaseModel):
@@ -36,14 +85,24 @@ class UserOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("linkedin_url", "github_url", mode="before")
+    @classmethod
+    def _drop_unsafe_links(cls, v):
+        return _display_safe_url(v)
+
 
 class UserUpdate(BaseModel):
-    full_name: str | None = None
-    headline: str | None = None
-    bio: str | None = None
-    domain: str | None = None
+    full_name: str | None = Field(default=None, max_length=120)
+    headline: str | None = Field(default=None, max_length=200)
+    bio: str | None = Field(default=None, max_length=2000)
+    domain: str | None = Field(default=None, max_length=100)
     linkedin_url: str | None = None
     github_url: str | None = None
+
+    @field_validator("linkedin_url", "github_url")
+    @classmethod
+    def _safe_links(cls, v):
+        return safe_profile_url(v)
 
 
 class AdminUserUpdate(BaseModel):

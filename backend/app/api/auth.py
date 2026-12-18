@@ -7,6 +7,7 @@ from app.api.connections import connection_count, connection_status
 from app.api.deps import get_current_user, sync_admin_bootstrap, touch_last_login
 from app.api.profile import skill_out
 from app.core.config import settings
+from app.core.rate_limit import limit_by_ip, limiter
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
 from app.models.education import Education
@@ -47,7 +48,12 @@ def build_user_profile(user: User, current_user: User, db: Session) -> UserProfi
         connection_id=conn_id,
     )
 
-@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=TokenOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_by_ip("register", 5, 3600))],
+)
 def register(body: UserRegister, db: Session = Depends(get_db)):
     # The portal exposes confidential JDs and classmates' interview experiences,
     # so registration is limited to institute addresses when configured.
@@ -67,8 +73,12 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
     touch_last_login(user, db)
     return TokenOut(access_token=create_access_token(user.email), user=UserOut.model_validate(user))
 
-@router.post("/login", response_model=TokenOut)
+@router.post("/login", response_model=TokenOut, dependencies=[Depends(limit_by_ip("login", 30, 300))])
 def login(body: UserLogin, db: Session = Depends(get_db)):
+    # Per-account limit: stops password guessing against one person even
+    # when the attempts come from many addresses.
+    limiter.hit(f"login:email:{body.email.strip().lower()}", 10, 300,
+                "Too many sign-in attempts for this account. Please wait a few minutes and try again.")
     user = db.query(User).filter(User.email == body.email).first()
     if not user or not user.hashed_password or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
@@ -76,7 +86,7 @@ def login(body: UserLogin, db: Session = Depends(get_db)):
     touch_last_login(user, db)
     return TokenOut(access_token=create_access_token(user.email), user=UserOut.model_validate(user))
 
-@router.post("/google", response_model=TokenOut)
+@router.post("/google", response_model=TokenOut, dependencies=[Depends(limit_by_ip("google", 30, 300))])
 def google_login(body: GoogleAuth, db: Session = Depends(get_db)):
     if not settings.GOOGLE_CLIENT_ID:
         raise HTTPException(status_code=500, detail="Google sign-in is not configured")
@@ -138,80 +148,122 @@ def get_user(user_id: int, db: Session = Depends(get_db), current_user: User = D
         raise HTTPException(status_code=404, detail="User not found")
     return build_user_profile(user, current_user, db)
 
-import random
+import hashlib
+import hmac
+import secrets
+import smtplib
 from datetime import datetime, timedelta, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from pydantic import BaseModel
+
+from app.schemas.user import PasswordField
+
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
+GENERIC_FORGOT_MESSAGE = "If that email is registered, an OTP has been sent."
+
+
 class ForgotPasswordIn(BaseModel):
     email: str
+
 
 class ResetPasswordIn(BaseModel):
     email: str
     otp: str
-    new_password: str
+    new_password: PasswordField
 
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 
-def send_otp_email(to_email: str, otp: str):
+def _hash_otp(otp: str) -> str:
+    # Keyed with SECRET_KEY so a leaked database alone is not enough to
+    # recover codes (a 6-digit space is otherwise trivial to brute-force).
+    return hmac.new(settings.SECRET_KEY.encode(), otp.strip().encode(), hashlib.sha256).hexdigest()
+
+
+def send_otp_email(to_email: str, otp: str) -> bool:
     if not settings.SMTP_SERVER:
-        print(f"SMTP not configured. Skipping email. OTP for {to_email} is {otp}")
-        return
+        if settings.is_production:
+            print("SMTP is not configured; password reset email could not be sent.")
+        else:
+            print(f"[dev] SMTP not configured. OTP for {to_email} is {otp}")
+        return False
 
     try:
         msg = MIMEMultipart()
-        msg['From'] = settings.SMTP_FROM_EMAIL
-        msg['To'] = to_email
-        msg['Subject'] = "Your Password Reset OTP"
+        msg["From"] = settings.SMTP_FROM_EMAIL
+        msg["To"] = to_email
+        msg["Subject"] = "Your Password Reset OTP"
 
-        body = f"Hello,\n\nYour One Time Password (OTP) for resetting your password is: {otp}\n\nThis OTP is valid for 10 minutes.\n\nIf you did not request this, please ignore this email."
-        msg.attach(MIMEText(body, 'plain'))
+        body = (
+            "Hello,\n\nYour One Time Password (OTP) for resetting your password is: "
+            f"{otp}\n\nThis OTP is valid for {OTP_TTL_MINUTES} minutes.\n\n"
+            "If you did not request this, please ignore this email."
+        )
+        msg.attach(MIMEText(body, "plain"))
 
-        server = smtplib.SMTP(settings.SMTP_SERVER, settings.SMTP_PORT)
+        server = smtplib.SMTP(settings.SMTP_SERVER, settings.SMTP_PORT, timeout=15)
         server.starttls()
         if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
             server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-            
         server.send_message(msg)
         server.quit()
-        print(f"OTP email successfully sent to {to_email}")
+        return True
     except Exception as e:
-        print(f"Failed to send OTP email: {e}")
+        print(f"Failed to send OTP email: {type(e).__name__}")
+        return False
 
-@router.post("/forgot-password")
+
+@router.post("/forgot-password", dependencies=[Depends(limit_by_ip("forgot", 10, 3600))])
 def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email).first()
+    email = body.email.strip().lower()
+    limiter.hit(f"forgot:email:{email}", 3, 900,
+                "A code was requested for this email recently. Please wait 15 minutes before asking again.")
+    user = db.query(User).filter(User.email == body.email.strip()).first()
+    response_data: dict = {"message": GENERIC_FORGOT_MESSAGE}
     if user:
-        otp = f"{random.randint(100000, 999999)}"
-        user.reset_otp = otp
-        user.reset_otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+        otp = f"{secrets.randbelow(900000) + 100000}"
+        user.reset_otp = _hash_otp(otp)
+        user.reset_otp_expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES)
+        user.reset_otp_attempts = 0
         db.commit()
-        
+
         send_otp_email(user.email, otp)
-        
-        # Returning dev_otp only when running in development environment
-        response_data = {"message": "If that email is registered, an OTP has been sent."}
+
+        # Local development only, so the flow can be tested without email.
         if not settings.is_production:
             response_data["dev_otp"] = otp
-        return response_data
-        
-    return {"message": "If that email is registered, an OTP has been sent."}
+    return response_data
 
-@router.post("/reset-password")
+
+@router.post("/reset-password", dependencies=[Depends(limit_by_ip("reset", 20, 900))])
 def reset_password(body: ResetPasswordIn, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email).first()
+    user = db.query(User).filter(User.email == body.email.strip()).first()
     if not user or not user.reset_otp:
-        raise HTTPException(status_code=400, detail="Invalid request")
-    
-    if user.reset_otp != body.otp:
-        raise HTTPException(status_code=400, detail="Invalid OTP")
-        
-    if user.reset_otp_expires_at and user.reset_otp_expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="OTP has expired")
-        
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP. Please request a new one.")
+
+    expires = user.reset_otp_expires_at
+    if expires and expires.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+        user.reset_otp = None
+        user.reset_otp_expires_at = None
+        db.commit()
+        raise HTTPException(status_code=400, detail="OTP has expired. Please request a new one.")
+
+    if not hmac.compare_digest(user.reset_otp, _hash_otp(body.otp)):
+        user.reset_otp_attempts = (user.reset_otp_attempts or 0) + 1
+        if user.reset_otp_attempts >= OTP_MAX_ATTEMPTS:
+            # Burn the code: further guesses can never succeed.
+            user.reset_otp = None
+            user.reset_otp_expires_at = None
+            db.commit()
+            raise HTTPException(status_code=400, detail="Too many wrong attempts. Please request a new OTP.")
+        db.commit()
+        left = OTP_MAX_ATTEMPTS - user.reset_otp_attempts
+        raise HTTPException(status_code=400, detail=f"Invalid OTP. {left} attempt{'s' if left != 1 else ''} left.")
+
     user.hashed_password = hash_password(body.new_password)
     user.reset_otp = None
     user.reset_otp_expires_at = None
+    user.reset_otp_attempts = 0
     db.commit()
     return {"message": "Password reset successfully"}

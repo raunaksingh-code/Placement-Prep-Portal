@@ -240,7 +240,7 @@ export function RegisterPage() {
       <form onSubmit={submit} className="space-y-4">
         <input className={inputCls} placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
         <input className={inputCls} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input className={inputCls} type="password" placeholder="Password (min 6 characters)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
+        <input className={inputCls} type="password" placeholder="Password (min 8 characters)" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} maxLength={128} required />
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button className={btnCls} disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
       </form>
@@ -312,7 +312,7 @@ export function ForgotPasswordPage() {
           </p>
           <form onSubmit={verifyOtp} className="space-y-4">
             <input className={inputCls} type="text" placeholder="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value)} required />
-            <input className={inputCls} type="password" placeholder="New Password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={6} />
+            <input className={inputCls} type="password" placeholder="New password (min 8 characters)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} maxLength={128} />
             {error && <p className="text-sm text-red-600">{error}</p>}
             <button className={btnCls} disabled={busy}>{busy ? 'Verifying...' : 'Reset Password'}</button>
           </form>
