@@ -401,3 +401,51 @@ def test_admin_delete_removes_messages_and_attempts():
     res = client.delete(f"/api/admin/users/{victim_id}", headers=headers)
     assert res.status_code == 204
     assert _remaining_rows(victim_id) == 0
+
+
+# --- Password-reset email delivery --------------------------------------------
+
+def test_forgot_password_matches_email_case_insensitively():
+    register("case@test.com", ip="10.5.0.1")
+    res = client.post("/api/auth/forgot-password", json={"email": "  Case@Test.COM "})
+    assert res.status_code == 200
+    assert "dev_otp" in res.json()
+
+
+def test_reset_email_goes_through_brevo_api(monkeypatch):
+    from app.api import auth as auth_api
+    from app.services import email as email_service
+
+    sent = {}
+
+    class Resp:
+        status_code = 201
+        text = "{}"
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        sent.update(url=url, json=json, headers=headers)
+        return Resp()
+
+    monkeypatch.setattr(email_service.settings, "BREVO_API_KEY", "test-key")
+    monkeypatch.setattr(email_service.settings, "EMAIL_FROM", "no-reply@placementmantra.shop")
+    monkeypatch.setattr(email_service.requests, "post", fake_post)
+
+    assert auth_api.send_otp_email("student@greatlakes.edu.in", "123456") is True
+    assert sent["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert sent["headers"]["api-key"] == "test-key"
+    assert sent["json"]["sender"]["email"] == "no-reply@placementmantra.shop"
+    assert sent["json"]["to"] == [{"email": "student@greatlakes.edu.in"}]
+    assert "123456" in sent["json"]["textContent"]
+
+
+def test_email_failure_is_reported_not_raised(monkeypatch):
+    from app.services import email as email_service
+
+    class Resp:
+        status_code = 401
+        text = '{"message":"Key not found"}'
+
+    monkeypatch.setattr(email_service.settings, "BREVO_API_KEY", "bad-key")
+    monkeypatch.setattr(email_service.requests, "post", lambda *a, **k: Resp())
+    result = email_service.send_email("x@test.com", "s", "t")
+    assert result.ok is False and result.provider == "brevo" and "401" in result.error

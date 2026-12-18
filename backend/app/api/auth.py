@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.connections import connection_count, connection_status
@@ -10,6 +11,7 @@ from app.api.profile import skill_out
 from app.core.config import settings
 from app.core.rate_limit import limit_by_ip, limiter
 from app.services.account import delete_user_and_data
+from app.services.email import configured_provider, send_email
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
 from app.models.education import Education
@@ -176,10 +178,7 @@ def get_user(user_id: int, db: Session = Depends(get_db), current_user: User = D
 import hashlib
 import hmac
 import secrets
-import smtplib
 from datetime import datetime, timedelta, timezone
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 
 from pydantic import BaseModel
 
@@ -207,44 +206,29 @@ def _hash_otp(otp: str) -> str:
 
 
 def send_otp_email(to_email: str, otp: str) -> bool:
-    if not settings.SMTP_SERVER:
-        if settings.is_production:
-            print("SMTP is not configured; password reset email could not be sent.")
-        else:
-            print(f"[dev] SMTP not configured. OTP for {to_email} is {otp}")
+    if configured_provider() == "none" and not settings.is_production:
+        print(f"[dev] No email provider configured. OTP for {to_email} is {otp}")
         return False
-
-    try:
-        msg = MIMEMultipart()
-        msg["From"] = settings.SMTP_FROM_EMAIL
-        msg["To"] = to_email
-        msg["Subject"] = "Your Password Reset OTP"
-
-        body = (
-            "Hello,\n\nYour One Time Password (OTP) for resetting your password is: "
-            f"{otp}\n\nThis OTP is valid for {OTP_TTL_MINUTES} minutes.\n\n"
-            "If you did not request this, please ignore this email."
-        )
-        msg.attach(MIMEText(body, "plain"))
-
-        server = smtplib.SMTP(settings.SMTP_SERVER, settings.SMTP_PORT, timeout=15)
-        server.starttls()
-        if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-            server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        return True
-    except Exception as e:
-        print(f"Failed to send OTP email: {type(e).__name__}")
-        return False
+    text = (
+        "Hello,\n\nYour Placement Mantra password reset code is: "
+        f"{otp}\n\nIt is valid for {OTP_TTL_MINUTES} minutes.\n\n"
+        "If you did not request this, you can ignore this email."
+    )
+    html = (
+        "<p>Hello,</p><p>Your Placement Mantra password reset code is:</p>"
+        f"<p style=\"font-size:24px;font-weight:700;letter-spacing:4px\">{otp}</p>"
+        f"<p>It is valid for {OTP_TTL_MINUTES} minutes.</p>"
+        "<p>If you did not request this, you can ignore this email.</p>"
+    )
+    return send_email(to_email, "Your Placement Mantra password reset code", text, html).ok
 
 
 @router.post("/forgot-password", dependencies=[Depends(limit_by_ip("forgot", 10, 3600))])
-def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
+def forgot_password(body: ForgotPasswordIn, background: BackgroundTasks, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
     limiter.hit(f"forgot:email:{email}", 3, 900,
                 "A code was requested for this email recently. Please wait 15 minutes before asking again.")
-    user = db.query(User).filter(User.email == body.email.strip()).first()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     response_data: dict = {"message": GENERIC_FORGOT_MESSAGE}
     if user:
         otp = f"{secrets.randbelow(900000) + 100000}"
@@ -253,7 +237,9 @@ def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
         user.reset_otp_attempts = 0
         db.commit()
 
-        send_otp_email(user.email, otp)
+        # Sent after the response so the reply time does not reveal whether
+        # the account exists, and a slow mail API does not hold the request.
+        background.add_task(send_otp_email, user.email, otp)
 
         # Local development only, so the flow can be tested without email.
         if not settings.is_production:
@@ -263,7 +249,7 @@ def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
 
 @router.post("/reset-password", dependencies=[Depends(limit_by_ip("reset", 20, 900))])
 def reset_password(body: ResetPasswordIn, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == body.email.strip()).first()
+    user = db.query(User).filter(func.lower(User.email) == body.email.strip().lower()).first()
     if not user or not user.reset_otp:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP. Please request a new one.")
 

@@ -57,6 +57,14 @@ services:
       # endpoints fall back to a fixed mock response.
       - key: GEMINI_API_KEY
         sync: false
+      # Outgoing email (password-reset codes, contact-form copies). Render's
+      # free plan blocks SMTP, so use an HTTPS email API. Brevo: create an
+      # API key at app.brevo.com > SMTP & API > API Keys, and verify the
+      # EMAIL_FROM address under Senders. (RESEND_API_KEY also works.)
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       # Optional API keys for expanded business news providers:
       - key: NEWSDATA_API_KEY
         sync: false
