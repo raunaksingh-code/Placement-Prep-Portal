@@ -16,8 +16,14 @@ from app.schemas.company import (
     QuestionBankPage,
 )
 from app.seed.category_map import CATEGORY_TOPICS, DEFAULT_TOPICS
+from app.core.campus import require_campus_network
 
-router = APIRouter(prefix="/api", tags=["companies"], dependencies=[Depends(get_current_user)])
+router = APIRouter(
+    prefix="/api",
+    tags=["companies"],
+    # Confidential placement material: campus Wi-Fi only (admins exempt).
+    dependencies=[Depends(get_current_user), Depends(require_campus_network)],
+)
 
 ROUND_ORDER = [
     "Aptitude Test",

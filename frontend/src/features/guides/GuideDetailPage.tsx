@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../../lib/api'
 import type { GuideDetail } from '../../lib/types'
+import { Lock } from 'lucide-react'
 
 /** Guide bodies use plain text with newlines and bullet lines starting with •. */
 function Body({ text }: { text: string }) {
@@ -104,6 +105,18 @@ export default function GuideDetailPage() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {guide.questions_locked && (
+        <section className="bg-amber-50 border border-amber-200 rounded-xl p-5 mt-6 flex gap-3">
+          <Lock size={18} className="text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <h2 className="font-semibold text-amber-900">Real interview questions are on campus Wi-Fi only</h2>
+            <p className="text-sm text-amber-800 mt-1">
+              Connect to the GLIM campus Wi-Fi (GLIMG-NET) to see the questions candidates were actually asked.
+            </p>
+          </div>
         </section>
       )}
 

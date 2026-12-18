@@ -40,3 +40,6 @@ class GuideDetail(BaseModel):
     # A sample of the real questions this guide prepares you for
     questions: list[GuideQuestion] = []
     top_companies: list[str] = []
+    # True when the questions were withheld because the request is not from
+    # the campus network.
+    questions_locked: bool = False

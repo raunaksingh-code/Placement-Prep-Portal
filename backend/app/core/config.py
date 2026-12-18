@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     # admin page - this list only needs to name the first one.
     # Comma-separated, e.g. ADMIN_EMAILS=raunak.pgdm27g@greatlakes.edu.in
     ADMIN_EMAILS: str | list[str] = []
+    # Company JDs and interview questions are only served to requests from
+    # the campus network (GLIMG-NET). Comma-separated IPs or CIDR ranges of
+    # the campus's public internet addresses. Admins are never restricted.
+    CAMPUS_NETWORKS: str = "47.247.223.186,117.252.4.49"
+    # None (default) = enforce in production only, so local dev and tests
+    # are unaffected. Set CAMPUS_ONLY=false to switch the restriction off.
+    CAMPUS_ONLY: bool | None = None
     # Powers the AI Coach features (ATS grader, mock interview/GD, chatbot).
     # Get a key from https://aistudio.google.com/apikey. Without it, those
     # endpoints fall back to a fixed mock response.
