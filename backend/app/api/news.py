@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_optional_user, get_current_admin
+from app.core.rate_limit import limit_by_ip
 from app.db.session import get_db
 from app.models.news import NewsArticle
 from app.models.user import User
@@ -84,7 +85,11 @@ def get_article_detail(article_id: int, db: Session = Depends(get_db)):
     return article
 
 
-@router.post("/{article_id}/analyze", response_model=NewsArticleOut)
+@router.post(
+    "/{article_id}/analyze",
+    response_model=NewsArticleOut,
+    dependencies=[Depends(limit_by_ip("news-analyze", 30, 3600))],
+)
 def analyze_article(article_id: int, db: Session = Depends(get_db)):
     article = NewsService.get_or_generate_intelligence(db, article_id)
     if not article:
@@ -92,7 +97,7 @@ def analyze_article(article_id: int, db: Session = Depends(get_db)):
     return article
 
 
-@router.post("/refresh", response_model=NewsRefreshResponse)
+@router.post("/refresh", response_model=NewsRefreshResponse, dependencies=[Depends(limit_by_ip("news-refresh", 20, 3600))])
 def refresh_news(
     force: bool = Query(False, description="Bypass the 5-minute debounce limit"),
     db: Session = Depends(get_db),

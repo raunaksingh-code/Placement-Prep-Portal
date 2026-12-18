@@ -2,9 +2,19 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from app.api.deps import get_current_user
 from app.core.config import settings
+from app.core.rate_limit import limit_by_user
 from app.models.user import User
 
-router = APIRouter(prefix="/api/ai", tags=["ai"])
+# Every AI Coach call spends Gemini quota. A long mock GD makes a call per AI
+# turn, so the per-minute burst is generous; the hourly cap stops scripted abuse.
+router = APIRouter(
+    prefix="/api/ai",
+    tags=["ai"],
+    dependencies=[
+        Depends(limit_by_user("ai-burst", 40, 60, "You're going a bit fast - please wait a minute and try again.")),
+        Depends(limit_by_user("ai-hour", 400, 3600, "You've reached the AI Coach limit for this hour. Please try again later.")),
+    ],
+)
 
 
 def _call_gemini(prompt: str, fallback: str) -> str:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 
 from app.api.deps import get_current_user, get_optional_user
+from app.core.rate_limit import limit_by_ip
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.company import InterviewQuestion, JobDescription
@@ -82,7 +83,7 @@ class ContactRequest(BaseModel):
     message: str
 
 
-@router.post("/contact")
+@router.post("/contact", dependencies=[Depends(limit_by_ip("contact", 5, 3600))])
 def submit_contact(body: ContactRequest):
     name = body.name.strip()
     email = body.email.strip()

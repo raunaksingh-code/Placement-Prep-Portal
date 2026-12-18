@@ -30,6 +30,7 @@ import {
   Flame,
   Award
 } from 'lucide-react'
+import { safeUrl } from '../../lib/safeUrl'
 
 export interface NewsArticle {
   id: number
@@ -995,7 +996,7 @@ export default function BusinessNewsPage() {
                       Insights
                     </button>
                     <a
-                      href={art.url}
+                      href={safeUrl(art.url)}
                       target="_blank"
                       rel="noreferrer"
                       className="p-1 text-slate-400 hover:text-emerald-600 transition"
@@ -1113,7 +1114,7 @@ export default function BusinessNewsPage() {
                         MBA Insights
                       </button>
                       <a
-                        href={item.url}
+                        href={safeUrl(item.url)}
                         target="_blank"
                         rel="noreferrer"
                         className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-md hover:bg-slate-50 transition"
@@ -1361,7 +1362,7 @@ export default function BusinessNewsPage() {
               </span>
 
               <a
-                href={activeArticle.url}
+                href={safeUrl(activeArticle.url)}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-500 transition shadow-sm"

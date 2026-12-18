@@ -7,6 +7,7 @@ import { li } from './linkedinTheme'
 import { MyProfileCard } from './MyProfileCard'
 import { SuggestionsRail } from './SuggestionsRail'
 import { MessagesTab } from './MessagesTab'
+import { safeUrl } from '../../lib/safeUrl'
 
 type Tab = 'discover' | 'connections' | 'requests' | 'messages'
 
@@ -160,13 +161,13 @@ function DiscoverTab({ myId }: { myId?: number }) {
             <UserCard key={u.id} user={u}>
               <div className="mt-auto pt-3 border-t border-black/10 flex items-center justify-between gap-3">
                 <div className="flex gap-3">
-                  {u.linkedin_url && (
-                    <a href={u.linkedin_url} target="_blank" rel="noreferrer" className="text-xs font-medium text-black/50 hover:text-[#0A66C2] transition">
+                  {safeUrl(u.linkedin_url) && (
+                    <a href={safeUrl(u.linkedin_url)} target="_blank" rel="noreferrer" className="text-xs font-medium text-black/50 hover:text-[#0A66C2] transition">
                       LinkedIn ↗
                     </a>
                   )}
-                  {u.github_url && (
-                    <a href={u.github_url} target="_blank" rel="noreferrer" className="text-xs font-medium text-black/50 hover:text-black/90 transition">
+                  {safeUrl(u.github_url) && (
+                    <a href={safeUrl(u.github_url)} target="_blank" rel="noreferrer" className="text-xs font-medium text-black/50 hover:text-black/90 transition">
                       GitHub ↗
                     </a>
                   )}

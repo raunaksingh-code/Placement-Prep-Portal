@@ -58,6 +58,9 @@ async function handleResponse<T>(res: Response): Promise<T> {
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') detail = body.detail
+      // FastAPI validation errors: a list of { msg } - show the first readably.
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg)
+        detail = String(body.detail[0].msg).replace(/^Value error, /, '')
     } catch { /* empty */ }
     throw new ApiError(res.status, detail)
   }
@@ -101,6 +104,9 @@ export async function downloadFile(path: string, filename: string): Promise<void
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') detail = body.detail
+      // FastAPI validation errors: a list of { msg } - show the first readably.
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg)
+        detail = String(body.detail[0].msg).replace(/^Value error, /, '')
     } catch { /* empty */ }
     throw new ApiError(res.status, detail)
   }

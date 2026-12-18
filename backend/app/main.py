@@ -2,7 +2,7 @@ import os
 import sys
 import threading
 import time
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import admin, auth, companies, connections, gd_rooms, guides, home, learning, practice, profile, progress, projects, ai, messages, news, notifications
@@ -13,7 +13,32 @@ from app.services.news_service import NewsService
 # Schema is owned by Alembic - run `alembic upgrade head` to create or update it.
 # Nothing here touches the database structure.
 
-app = FastAPI(title="Placement Mantra API")
+# The interactive API docs and schema map every endpoint for an attacker;
+# keep them for local development only.
+_docs_enabled = not settings.is_production
+app = FastAPI(
+    title="Placement Mantra API",
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    # The API only returns JSON and file downloads: forbid sniffing, framing,
+    # and any script or embedding if a response is ever opened directly.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path not in {"/docs", "/redoc"}:  # Swagger UI needs its CDN assets
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+    if settings.is_production:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.on_event("startup")
@@ -39,8 +64,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"],
+    max_age=600,
 )
 
 app.include_router(auth.router)
