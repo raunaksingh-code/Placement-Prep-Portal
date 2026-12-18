@@ -15,6 +15,7 @@ from app.models.test import TestAttempt, Test, TestDocument, TestType
 from app.models.user import User
 from app.schemas.project import ProjectOut
 from app.services.account import delete_user_and_data
+from app.services.email import configured_provider, send_email
 from app.schemas.user import AdminUserOut, AdminUserUpdate, UserOut
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -239,3 +240,15 @@ def publish_interactive_test(data: InteractiveTestCreate, db: Session = Depends(
         
     db.commit()
     return {"status": "success", "test_id": new_test.id}
+
+
+@router.post("/test-email")
+def send_test_email(current_admin: User = Depends(get_current_admin)):
+    """Send a test email to the signed-in admin, to check email delivery
+    (e.g. after setting BREVO_API_KEY / EMAIL_FROM on the server)."""
+    result = send_email(
+        current_admin.email,
+        "Placement Mantra test email",
+        "This is a test email from Placement Mantra. Email delivery is working.",
+    )
+    return {"ok": result.ok, "provider": configured_provider(), "error": result.error, "sent_to": current_admin.email}

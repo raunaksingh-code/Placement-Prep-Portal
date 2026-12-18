@@ -16,6 +16,9 @@ from app.models.guide import InterviewGuide
 from app.models.learning import Subject, Topic
 from app.models.test import Test, TestAttempt, TestType
 from app.models.user import User
+from app.services.email import configured_provider, send_email
+
+BUSINESS_EMAIL = "raunaksingh181190@gmail.com"
 
 router = APIRouter(prefix="/api", tags=["home"])
 
@@ -110,32 +113,20 @@ def submit_contact(body: ContactRequest):
         except Exception as e:
             print(f"Telegram notification error: {e}")
 
-    # 2. Also send to email via SMTP if configured
-    if settings.SMTP_SERVER and settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-        try:
-            import smtplib
-            from email.mime.text import MIMEText
-            from email.mime.multipart import MIMEMultipart
-
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = f"New Placement Mantra Inquiry from {name}"
-            msg["From"] = settings.SMTP_FROM_EMAIL
-            msg["To"] = "raunaksingh181190@gmail.com"
-
-            html_content = f"""
-            <h3>New Contact Inquiry on Placement Mantra</h3>
-            <p><strong>Name:</strong> {html.escape(name)}</p>
-            <p><strong>Email:</strong> {html.escape(email)}</p>
-            <p><strong>Message:</strong></p>
-            <p>{html.escape(message)}</p>
-            """
-            msg.attach(MIMEText(html_content, "html"))
-            with smtplib.SMTP(settings.SMTP_SERVER, settings.SMTP_PORT) as server:
-                server.starttls()
-                server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-                server.send_message(msg)
-        except Exception as e:
-            print(f"SMTP forward error: {e}")
+    # 2. Also forward by email if a provider is configured
+    if configured_provider() != "none":
+        html_content = (
+            "<h3>New Contact Inquiry on Placement Mantra</h3>"
+            f"<p><strong>Name:</strong> {html.escape(name)}</p>"
+            f"<p><strong>Email:</strong> {html.escape(email)}</p>"
+            f"<p><strong>Message:</strong></p><p>{html.escape(message)}</p>"
+        )
+        send_email(
+            BUSINESS_EMAIL,
+            f"New Placement Mantra Inquiry from {name}"[:150],
+            f"Name: {name}\nEmail: {email}\n\n{message}",
+            html_content,
+        )
 
     return {"status": "ok", "message": "Inquiry delivered successfully"}
 

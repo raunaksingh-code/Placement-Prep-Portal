@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = "noreply@placementprep.com"
 
+    # HTTPS email APIs (needed on Render's free plan, which blocks SMTP).
+    # See app/services/email.py. EMAIL_FROM must be a sender the provider
+    # has verified.
+    BREVO_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
+    EMAIL_FROM: str = ""
+    EMAIL_FROM_NAME: str = "Placement Mantra"
+
     # Business News Providers API Keys & Refresh Settings
     NEWSDATA_API_KEY: str = ""
     MARKETAUX_API_KEY: str = ""
