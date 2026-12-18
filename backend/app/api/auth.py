@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from app.api.deps import get_current_user, sync_admin_bootstrap, touch_last_logi
 from app.api.profile import skill_out
 from app.core.config import settings
 from app.core.rate_limit import limit_by_ip, limiter
+from app.services.account import delete_user_and_data
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
 from app.models.education import Education
@@ -46,6 +48,7 @@ def build_user_profile(user: User, current_user: User, db: Session) -> UserProfi
         connection_count=connection_count(db, user.id),
         connection_status=status,
         connection_id=conn_id,
+        has_password=bool(user.hashed_password) if user.id == current_user.id else None,
     )
 
 @router.post(
@@ -135,6 +138,28 @@ def update_me(body: UserUpdate, db: Session = Depends(get_db), current_user: Use
     db.commit()
     db.refresh(current_user)
     return current_user
+
+class DeleteAccountIn(BaseModel):
+    # Password accounts confirm with their password; Google-only accounts
+    # (no password set) type DELETE instead.
+    password: str | None = None
+    confirm: str | None = None
+
+
+@router.delete(
+    "/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(limit_by_ip("delete-account", 10, 3600))],
+)
+def delete_me(body: DeleteAccountIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Permanently erase the signed-in user's account and personal data."""
+    if current_user.hashed_password:
+        if not body.password or not verify_password(body.password, current_user.hashed_password):
+            raise HTTPException(status_code=403, detail="Password is incorrect")
+    elif (body.confirm or "").strip().upper() != "DELETE":
+        raise HTTPException(status_code=400, detail='Type DELETE to confirm')
+    delete_user_and_data(db, current_user)
+
 
 @router.get("/users", response_model=list[UserOut])
 def get_users(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):

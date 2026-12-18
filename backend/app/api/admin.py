@@ -2,21 +2,19 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from pydantic import BaseModel
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
 from app.db.session import get_db
 from app.models.company import Company, InterviewQuestion, JobDescription
 from app.models.connection import Connection
-from app.models.education import Education
-from app.models.experience import Experience
 from app.models.project import Project
 from app.models.resume import Resume
-from app.models.skill import Skill, SkillEndorsement
 from app.models.test import TestAttempt, Test, TestDocument, TestType
 from app.models.user import User
 from app.schemas.project import ProjectOut
+from app.services.account import delete_user_and_data
 from app.schemas.user import AdminUserOut, AdminUserUpdate, UserOut
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -117,23 +115,7 @@ def delete_user(user_id: int, db: Session = Depends(get_db), current_admin: User
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    # Every table below has a NOT NULL FK to this user (or to a skill owned by
-    # them) - clear them first so the delete doesn't fail against a foreign
-    # key constraint.
-    db.query(Project).filter(Project.created_by_id == user_id).delete()
-    db.query(Experience).filter(Experience.user_id == user_id).delete()
-    db.query(Education).filter(Education.user_id == user_id).delete()
-    db.query(SkillEndorsement).filter(SkillEndorsement.endorser_id == user_id).delete()
-    skill_ids = [s.id for s in db.query(Skill.id).filter(Skill.user_id == user_id).all()]
-    if skill_ids:
-        db.query(SkillEndorsement).filter(SkillEndorsement.skill_id.in_(skill_ids)).delete(synchronize_session=False)
-    db.query(Skill).filter(Skill.user_id == user_id).delete()
-    db.query(Resume).filter(Resume.user_id == user_id).delete()
-    db.query(Connection).filter(
-        or_(Connection.requester_id == user_id, Connection.addressee_id == user_id)
-    ).delete(synchronize_session=False)
-    db.delete(user)
-    db.commit()
+    delete_user_and_data(db, user)
 
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db), _: User = Depends(get_current_admin)):
